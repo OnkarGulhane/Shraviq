@@ -73,17 +73,18 @@ cd services/api
 mvn verify
 mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
-Phase 1–4 endpoints (`http://localhost:8080`):
+Phase 1–5 endpoints (`http://localhost:8080`):
 - Liveness / Readiness: `GET /actuator/health/liveness`, `GET /actuator/health/readiness`
 - API Health / Info: `GET /api/v1/system/health`, `GET /api/v1/system/info`
 - Auth & Sessions: `/api/v1/auth/{register,login,refresh,logout,switch-organization,me,password/*}`
 - Organizations, Teams, Members & Audit: `/api/v1/organizations/**`, `/api/v1/teams/**`, `/api/v1/members/**`, `/api/v1/invitations/accept`, `/api/v1/audit-logs`
 - Devices & Call Events: `/api/v1/devices/{pairing-tokens,pair,sync-status,{id}/revoke}`, `/api/v1/call-events/{sync,export,{id},{id}/amendments,{id}/contact,{id}/lead-status,{id}/notes}`
 - CRM & Deals: `/api/v1/contacts/**`, `/api/v1/lead-statuses/**`, `/api/v1/follow-ups/**`, `/api/v1/opportunities/**`
+- Reports & Exports (Phase 5): `/api/v1/reports/{summary,call-history,excluded-numbers}`, `GET /api/v1/exports`, `/api/v1/exports/{reports,{id},{id}/download-url,{id}/download,process-pending}`
 - Swagger UI (local/dev only): `http://localhost:8080/swagger-ui.html`
 
 ### 4. Frontend (`apps/web`)
-Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks:
+Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes Phase 5 `/reports` workspace):
 ```bash
 cd apps/web
 npm install

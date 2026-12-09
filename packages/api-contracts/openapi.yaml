@@ -1,14 +1,15 @@
 openapi: 3.1.0
 info:
   title: CallOS Platform API
-  version: 0.4.0-phase4
+  version: 0.5.0-phase5
   description: >
     Versioned REST API contract (`/api/v1`) for the AI-Powered Call Management &
     Conversation Intelligence Platform. Covers Phase 1 system health/info, Phase 2
     identity, sessions, organizations, teams, RBAC memberships, invitations,
     settings, and audit logs, Phase 3 Android device enrollment, offline call sync,
-    RBAC Call Logs, masking, export, and amendments, and Phase 4 CRM Contacts,
-    Lead Statuses, Notes, Follow-ups, and Opportunities/Deals.
+    RBAC Call Logs, masking, export, and amendments, Phase 4 CRM Contacts,
+    Lead Statuses, Notes, Follow-ups, and Opportunities/Deals, and Phase 5
+    Analytics Reports, Excluded Phone Numbers, and Sync/Async CSV/XLSX Exports.
 servers:
   - url: http://localhost:8080/api/v1
     description: Local development server
@@ -24,6 +25,8 @@ tags:
   - name: CRM Contacts & Lead Statuses
   - name: Follow-ups
   - name: Opportunities / Deals
+  - name: Reports & Excluded Numbers
+  - name: Exports
 paths:
   /system/health:
     get:
@@ -649,6 +652,223 @@ paths:
         - bearerAuth: []
       responses:
         "200": { description: Reopened opportunity detail }
+  /reports/summary:
+    get:
+      tags: [Reports & Excluded Numbers]
+      summary: Compute summary, employee summaries, and P1 breakdown analytics (RPT-001..012)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: fromDate
+          schema: { type: string, format: date }
+        - in: query
+          name: toDate
+          schema: { type: string, format: date }
+        - in: query
+          name: employeeId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: callType
+          schema: { type: string, enum: [INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED] }
+        - in: query
+          name: excludeNumbers
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Timezone-aware analytics summary and P0/P1 breakdowns
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SummaryReportResponse"
+  /reports/call-history:
+    get:
+      tags: [Reports & Excluded Numbers]
+      summary: Paginated Call History report sharing identical report filters & exclusions
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: fromDate
+          schema: { type: string, format: date }
+        - in: query
+          name: toDate
+          schema: { type: string, format: date }
+        - in: query
+          name: employeeId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: callType
+          schema: { type: string, enum: [INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED] }
+        - in: query
+          name: excludeNumbers
+          schema: { type: boolean, default: true }
+        - in: query
+          name: page
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Paginated call history report response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallHistoryReportPage"
+  /reports/excluded-numbers:
+    get:
+      tags: [Reports & Excluded Numbers]
+      summary: List excluded phone numbers configured for reports (EXC-001..005)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active excluded phone numbers for reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExcludedNumberView"
+    post:
+      tags: [Reports & Excluded Numbers]
+      summary: Add an excluded phone number for reports (Owner/Admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddExcludedNumberRequest"
+      responses:
+        "201":
+          description: Excluded number created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExcludedNumberView"
+  /reports/excluded-numbers/{exclusionId}:
+    delete:
+      tags: [Reports & Excluded Numbers]
+      summary: Remove an excluded phone number (Owner/Admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: exclusionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Excluded number removed }
+  /exports/reports:
+    post:
+      tags: [Exports]
+      summary: Generate CSV/XLSX report immediately (<=1,000 rows) or enqueue async job (>1,000 rows)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReportExportRequest"
+      responses:
+        "200":
+          description: Immediate CSV or XLSX export attachment (<=1,000 rows)
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "202":
+          description: Asynchronous export job queued (>1,000 rows or forceAsync=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportJobView"
+  /exports:
+    get:
+      tags: [Exports]
+      summary: List recent export jobs visible to the current user scope
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Scoped list of export jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExportJobView"
+  /exports/{jobId}:
+    get:
+      tags: [Exports]
+      summary: Get status and details for a specific export job
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Export job detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportJobView"
+  /exports/{jobId}/download-url:
+    post:
+      tags: [Exports]
+      summary: Mint an authorized expiring download URL for a completed export job (EXP-004)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Signed expiring download URL metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadUrlView"
+  /exports/{jobId}/download:
+    get:
+      tags: [Exports]
+      summary: Download completed export artifact after verifying scope, token, and TTL
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: token
+          schema: { type: string }
+      responses:
+        "200":
+          description: Generated CSV or XLSX attachment
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+  /exports/process-pending:
+    post:
+      tags: [Exports]
+      summary: Trigger processing of queued background export jobs
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: Pending queued export jobs processed }
 components:
   securitySchemes:
     bearerAuth:
@@ -927,3 +1147,118 @@ components:
         dateBasis: { type: string, enum: [lastActivityAt, createdAt, actualCloseAt] }
         phoneMaskingApplied: { type: boolean }
         summary: { type: object }
+    ExcludedNumberView:
+      type: object
+      required: [id, phoneOriginal, createdByUserId, createdByName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        phoneOriginal: { type: string }
+        phoneNormalized: { type: string, nullable: true }
+        reason: { type: string, nullable: true }
+        createdByUserId: { type: string, format: uuid }
+        createdByName: { type: string }
+        createdAt: { type: string, format: date-time }
+    AddExcludedNumberRequest:
+      type: object
+      required: [phoneNumber]
+      properties:
+        phoneNumber: { type: string, maxLength: 64 }
+        reason: { type: string, maxLength: 255 }
+    SummaryReportResponse:
+      type: object
+      required:
+        - timezone
+        - workingWindowDescription
+        - excludedNumbersApplied
+        - excludedCallsOmitted
+        - phoneMaskingApplied
+        - kpis
+        - callTypeBreakdown
+        - employeeSummaries
+        - dayWiseBreakdown
+        - hourlyBreakdown
+        - monthlyBreakdown
+        - neverAttendedCalls
+        - notPickedUpCalls
+        - uniqueClientsList
+      properties:
+        timezone: { type: string }
+        workingWindowDescription: { type: string }
+        excludedNumbersApplied: { type: boolean }
+        excludedCallsOmitted: { type: integer }
+        phoneMaskingApplied: { type: boolean }
+        kpis: { type: object }
+        callTypeBreakdown:
+          type: array
+          items: { type: object }
+        employeeSummaries:
+          type: array
+          items: { type: object }
+        dayWiseBreakdown:
+          type: array
+          items: { type: object }
+        hourlyBreakdown:
+          type: array
+          items: { type: object }
+        monthlyBreakdown:
+          type: array
+          items: { type: object }
+        neverAttendedCalls:
+          type: array
+          items: { type: object }
+        notPickedUpCalls:
+          type: array
+          items: { type: object }
+        uniqueClientsList:
+          type: array
+          items: { type: object }
+    CallHistoryReportPage:
+      type: object
+      required: [items, page, size, totalElements, totalPages, timezone, excludedCallsOmitted, phoneMaskingApplied]
+      properties:
+        items:
+          type: array
+          items: { type: object }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        timezone: { type: string }
+        excludedCallsOmitted: { type: integer }
+        phoneMaskingApplied: { type: boolean }
+    CreateReportExportRequest:
+      type: object
+      required: [exportType, format]
+      properties:
+        exportType: { type: string, enum: [CALL_HISTORY_REPORT, SUMMARY_REPORT] }
+        format: { type: string, enum: [CSV, XLSX] }
+        fromDate: { type: string, format: date }
+        toDate: { type: string, format: date }
+        employeeId: { type: string, format: uuid }
+        callType: { type: string, enum: [INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED] }
+        excludeNumbers: { type: boolean }
+        forceAsync: { type: boolean }
+    ExportJobView:
+      type: object
+      required: [id, exportType, format, status, rowCount, requestedByUserId, requestedByName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        exportType: { type: string, enum: [CALL_HISTORY_REPORT, SUMMARY_REPORT] }
+        format: { type: string, enum: [CSV, XLSX] }
+        status: { type: string, enum: [QUEUED, PROCESSING, COMPLETED, FAILED, EXPIRED] }
+        rowCount: { type: integer }
+        fileName: { type: string, nullable: true }
+        requestedByUserId: { type: string, format: uuid }
+        requestedByName: { type: string }
+        errorCategory: { type: string, nullable: true }
+        errorMessage: { type: string, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    DownloadUrlView:
+      type: object
+      required: [downloadUrl]
+      properties:
+        downloadUrl: { type: string }
+        fileName: { type: string, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }

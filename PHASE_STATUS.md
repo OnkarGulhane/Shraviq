@@ -14,7 +14,8 @@
 | **Phase 2** | Identity, Sessions, Multi-Org RBAC, Teams, Members, Invitations, Settings & Audit Logs | **Completed** | Re-verified in Phase 4 backend + frontend regression runs |
 | **Phase 3** | Android Enrollment, Revocable Device Credentials, Idempotent Sync, Call Logs Table, Masking, CSV Export & Amendments | **Completed** | Re-verified in Phase 4 backend + frontend regression runs; Android SDK/CI configured in [ci.yml](.github/workflows/ci.yml) (`ANDROID_HOME` not present locally) |
 | **Phase 4** | Contacts, Configurable Lead Statuses, Auto-Matching, Duplicates, Audited Merge, Notes, Follow-ups & Opportunities/Deals | **Completed** | **Backend:** `mvn -o clean verify` passed `70/70` tests (`0` failures/errors/skipped; `112` main & `29` test Java files; Spring Boot JAR packaged). **Frontend:** `npm run lint`, `npm run typecheck`, `npm test` (`11` files / `33` tests), `npm run build` (`20` routes) all exited `0`. |
-| **Phase 5** | Reports, Excluded Phone Numbers & Asynchronous Export Jobs (`RPT-001`–`RPT-012`, `EXC-001`–`EXC-005`, `EXP-001`–`EXP-007`) | **Pending PO Approval** | Waiting for Product Owner permission & `TBD-007` / `TBD-020` confirmation |
+| **Phase 5** | Reports, Excluded Phone Numbers & Asynchronous Export Jobs (`RPT-001`–`RPT-012`, `EXC-001`–`EXC-005`, `EXP-001`–`EXP-007`) | **Completed** | **Backend:** `mvn -o clean verify` passed `78/78` tests (`0` failures/errors/skipped; `130` main & `35` test Java files; `5` Flyway migrations validated; Spring Boot JAR built). **Frontend:** `npm run lint`, `npm run typecheck`, `npm test` (`12` files / `38` tests), `npm run build` (`21` static routes) all exited `0`. |
+| **Phase 6** | Call Recording Storage, Consent, Playback & Transcription Foundation (`REC-001`–`REC-005`, `TRN-001`–`TRN-006`) | **Pending PO Approval** | Waiting for Product Owner permission & `TBD-004` / `TBD-006` confirmation |
 
 ---
 
@@ -39,8 +40,27 @@
 
 ---
 
+## Phase 5 Deliverables & Exit Gates
+- **Resolved Decisions (`ask_question`):**
+  - `TBD-007`: Approved reporting formulas in [domain-glossary-and-metrics.md](docs/product/domain-glossary-and-metrics.md) §4 (`Total Calls` excluding configured numbers, `Connected Calls` = `INCOMING`/`OUTGOING` with `duration > 0`, `Never Attended`, `Not Picked Up by Client`, `Unique Clients`, `Avg Connected Duration`, `Deal Conversion Rate = CLOSED_WON / (CLOSED_WON + CLOSED_LOST)`, and org-timezone working/non-working hours).
+  - `TBD-020`: **CSV + XLSX** exports; synchronous HTTP attachment up to `1,000` rows, async queued `ExportJob` above `1,000` rows (hard cap `100,000` rows), backed by `StoragePort` (`ADR-005` / `ADR-010`).
+  - `RPT-007`: Delivered both P0 (`Summary`, `Employee Summary`, `Call History`) and P1 (`Day-wise`, `Hourly`, `Monthly`, `Never Attended`, `Not Picked Up`, `Unique Clients`) tabs.
+  - `EXC-001` / `EXC-003`: **Owner & Admin only** manage Excluded Phone Numbers, applied retroactively to Reports and report exports (`TBD-008`, `TBD-021`).
+- **Database Migration (`V5__reports_excluded_numbers_and_exports.sql`):**
+  - Added `excluded_phone_numbers` and `export_jobs` tables (validated via Flyway + Hibernate `validate`).
+- **Backend (`services/api`) — `78/78` tests passing:**
+  - `StoragePort` + `LocalPrivateStorageAdapter` (path-traversal-guarded private storage), `ExcludedPhoneNumberService` (E.164 normalization + audit logs), `ReportsService` / `ReportsController` (timezone-aware analytics, working-hours windowing, RBAC scoping, phone masking), `TabularExportWriter` (CSV + zero-dependency JDK OpenXML `.xlsx` generator), `ExportService` + `ExportWorkerProcessor` / `ExportsController` (sync/async job lifecycle + token-scoped expiring download URLs), and `OpportunityService` conversion formula alignment (`TBD-007`).
+  - Phase 5 new backend test suites: `ExcludedPhoneNumberServiceTest` (2), `ReportsServiceFormulaTest` (1), `LocalPrivateStorageAdapterTest` (1), `TabularExportWriterTest` (1), `ExportServiceTest` (2), `Phase5ReportsAndExportsIntegrationTest` (1).
+- **Frontend (`apps/web`) — `38/38` tests passing across `12` files:**
+  - Added `/reports` ([page.tsx](apps/web/src/app/reports/page.tsx)), navigation entry in [AppShell.tsx](apps/web/src/components/AppShell.tsx) and [dashboard/page.tsx](apps/web/src/app/dashboard/page.tsx), plus Phase 5 schemas/helpers in [api-client.ts](apps/web/src/lib/api-client.ts).
+  - Added [ReportsPage.test.tsx](apps/web/src/app/reports/__tests__/ReportsPage.test.tsx) (`2` tests), updated [AppShell.test.tsx](apps/web/src/components/__tests__/AppShell.test.tsx), and extended [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`12` tests).
+- **Contract & Docs:**
+  - Updated [openapi.yaml](packages/api-contracts/openapi.yaml) to `0.5.0-phase5` (`56` paths, `26` schemas) and added `ADR-010` to [system-architecture-and-adrs.md](docs/architecture/system-architecture-and-adrs.md).
+
+---
+
 ## Next Pending Step (Requires Explicit PO Approval)
-1. **Product Owner Sign-Off** to start **Phase 5 (Reports, Excluded Phone Numbers & Asynchronous Exports)**.
-2. **Confirm Open Decisions (`TBD-007`, `TBD-020`):**
-   - `TBD-007`: Sign off on the remaining reporting formulas in [domain-glossary-and-metrics.md](docs/product/domain-glossary-and-metrics.md) §4 (connected calls, never attended, not picked up by client, avg connected duration, unique clients).
-   - `TBD-020`: Export formats (`CSV` vs `CSV + XLSX`) and sync/async row threshold cap.
+1. **Product Owner Sign-Off** to start **Phase 6 (Call Recording Storage, Consent, Playback & Transcription Foundation)**.
+2. **Confirm Open Decisions (`TBD-004`, `TBD-006`):**
+   - `TBD-004`: Exact call recording consent copy and org/app disclosure workflow.
+   - `TBD-006`: STT (Speech-to-Text) and LLM transcription/summarization provider selection.
