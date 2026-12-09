@@ -1,0 +1,1534 @@
+import { z } from "zod";
+
+export const SystemHealthSchema = z.object({
+  status: z.enum(["UP", "DEGRADED", "DOWN"]),
+  service: z.string(),
+  environment: z.string(),
+  database: z.enum(["UP", "DOWN"]),
+  timestampUtc: z.string(),
+});
+
+export type SystemHealth = z.infer<typeof SystemHealthSchema>;
+
+export const MembershipSummarySchema = z.object({
+  membershipId: z.string(),
+  organizationId: z.string(),
+  organizationName: z.string(),
+  organizationCode: z.string(),
+  timezone: z.string(),
+  role: z.enum(["OWNER", "ADMIN", "MANAGER", "EMPLOYEE", "BILLING_USER"]),
+  capabilities: z.array(z.string()),
+  teamId: z.string().nullable(),
+});
+
+export type MembershipSummary = z.infer<typeof MembershipSummarySchema>;
+export type OrganizationRole = MembershipSummary["role"];
+
+export const UserSessionSchema = z.object({
+  userId: z.string(),
+  email: z.string(),
+  fullName: z.string(),
+  emailVerified: z.boolean(),
+  activeOrganizationId: z.string().nullable(),
+  activeRole: z
+    .enum(["OWNER", "ADMIN", "MANAGER", "EMPLOYEE", "BILLING_USER"])
+    .nullable(),
+  capabilities: z.array(z.string()),
+  memberships: z.array(MembershipSummarySchema),
+});
+
+export type UserSessionView = z.infer<typeof UserSessionSchema>;
+
+export const AuthTokenResponseSchema = z.object({
+  accessToken: z.string(),
+  user: UserSessionSchema,
+});
+
+export type AuthTokenResponse = z.infer<typeof AuthTokenResponseSchema>;
+
+export const OrganizationViewSchema = z.object({
+  id: z.string(),
+  organizationCode: z.string(),
+  name: z.string(),
+  industry: z.string().nullable(),
+  teamSize: z.string().nullable(),
+  website: z.string().nullable(),
+  taxId: z.string().nullable(),
+  addressLine: z.string().nullable(),
+  city: z.string().nullable(),
+  state: z.string().nullable(),
+  country: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  timezone: z.string(),
+  locale: z.string(),
+  currency: z.string(),
+  workingStartTime: z.string(),
+  workingEndTime: z.string(),
+  breakDurationMinutes: z.number(),
+  phoneMaskingEnabled: z.boolean(),
+  status: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type OrganizationView = z.infer<typeof OrganizationViewSchema>;
+
+export const TeamViewSchema = z.object({
+  id: z.string(),
+  organizationId: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export type TeamView = z.infer<typeof TeamViewSchema>;
+
+export const MemberViewSchema = z.object({
+  membershipId: z.string(),
+  userId: z.string(),
+  email: z.string(),
+  fullName: z.string(),
+  role: z.enum(["OWNER", "ADMIN", "MANAGER", "EMPLOYEE", "BILLING_USER"]),
+  teamId: z.string().nullable(),
+  managedTeamIds: z.array(z.string()),
+  status: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type MemberView = z.infer<typeof MemberViewSchema>;
+
+export const InvitationViewSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  role: z.enum(["OWNER", "ADMIN", "MANAGER", "EMPLOYEE", "BILLING_USER"]),
+  teamId: z.string().nullable(),
+  status: z.string(),
+  expiresAt: z.string(),
+  acceptedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export type InvitationView = z.infer<typeof InvitationViewSchema>;
+
+export const AuditLogPageSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      actorUserId: z.string().nullable(),
+      actorEmail: z.string().nullable(),
+      action: z.string(),
+      resourceType: z.string(),
+      resourceId: z.string().nullable(),
+      metadataJson: z.string(),
+      correlationId: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+});
+
+export type AuditLogPage = z.infer<typeof AuditLogPageSchema>;
+
+export const ApiErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  status: z.number(),
+  correlationId: z.string(),
+  timestampUtc: z.string(),
+  fieldErrors: z
+    .array(z.object({ field: z.string(), reason: z.string() }))
+    .optional(),
+});
+
+export class ApiClientError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly correlationId: string;
+  readonly fieldErrors: Array<{ field: string; reason: string }>;
+
+  constructor(
+    message: string,
+    code: string,
+    status: number,
+    correlationId: string,
+    fieldErrors: Array<{ field: string; reason: string }> = [],
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.code = code;
+    this.status = status;
+    this.correlationId = correlationId;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+export function createCorrelationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `web-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+interface RequestOptions<T> {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  accessToken?: string | null;
+  organizationId?: string | null;
+  body?: unknown;
+  includeCsrfHeader?: boolean;
+  schema?: z.ZodType<T>;
+  fallbackErrorMessage?: string;
+}
+
+export async function apiRequest<T>(
+  apiBaseUrl: string,
+  path: string,
+  options: RequestOptions<T> = {},
+): Promise<{ data: T; correlationId: string }> {
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "X-Correlation-Id": correlationId,
+  };
+
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (options.accessToken) {
+    headers.Authorization = `Bearer ${options.accessToken}`;
+  }
+  if (options.organizationId) {
+    headers["X-Organization-Id"] = options.organizationId;
+  }
+  if (options.includeCsrfHeader) {
+    headers["X-Requested-With"] = "callos-web";
+  }
+
+  const response = await fetch(`${normalizedBase}${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  const responseCorrelationId =
+    response.headers.get("X-Correlation-Id") ?? correlationId;
+
+  if (response.status === 204) {
+    return {
+      data: undefined as T,
+      correlationId: responseCorrelationId,
+    };
+  }
+
+  const rawBody: unknown = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const parsedError = ApiErrorSchema.safeParse(rawBody);
+    if (parsedError.success) {
+      throw new ApiClientError(
+        parsedError.data.message,
+        parsedError.data.code,
+        parsedError.data.status,
+        parsedError.data.correlationId,
+        parsedError.data.fieldErrors ?? [],
+      );
+    }
+    throw new ApiClientError(
+      options.fallbackErrorMessage ?? "Request failed",
+      "API_UNREACHABLE",
+      response.status,
+      responseCorrelationId,
+    );
+  }
+
+  const data = options.schema ? options.schema.parse(rawBody) : (rawBody as T);
+  return {
+    data,
+    correlationId: responseCorrelationId,
+  };
+}
+
+export async function fetchSystemHealth(apiBaseUrl: string): Promise<{
+  health: SystemHealth;
+  correlationId: string;
+}> {
+  const result = await apiRequest(apiBaseUrl, "/api/v1/system/health", {
+    schema: SystemHealthSchema,
+    fallbackErrorMessage: "Unable to verify backend API health",
+  });
+  return { health: result.data, correlationId: result.correlationId };
+}
+
+export async function registerUser(
+  apiBaseUrl: string,
+  payload: { email: string; fullName: string; password: string },
+): Promise<AuthTokenResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/register", {
+    method: "POST",
+    body: payload,
+    schema: AuthTokenResponseSchema,
+  });
+  return res.data;
+}
+
+export async function loginUser(
+  apiBaseUrl: string,
+  payload: { email: string; password: string; organizationId?: string },
+): Promise<AuthTokenResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/login", {
+    method: "POST",
+    body: payload,
+    schema: AuthTokenResponseSchema,
+  });
+  return res.data;
+}
+
+export async function refreshSession(apiBaseUrl: string): Promise<AuthTokenResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/refresh", {
+    method: "POST",
+    includeCsrfHeader: true,
+    schema: AuthTokenResponseSchema,
+  });
+  return res.data;
+}
+
+export async function logoutSession(apiBaseUrl: string): Promise<void> {
+  await apiRequest<void>(apiBaseUrl, "/api/v1/auth/logout", {
+    method: "POST",
+    includeCsrfHeader: true,
+  });
+}
+
+export async function switchOrganization(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<AuthTokenResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/switch-organization", {
+    method: "POST",
+    accessToken,
+    body: { organizationId },
+    schema: AuthTokenResponseSchema,
+  });
+  return res.data;
+}
+
+export async function fetchMe(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId?: string | null,
+): Promise<UserSessionView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/me", {
+    accessToken,
+    organizationId,
+    schema: UserSessionSchema,
+  });
+  return res.data;
+}
+
+export async function forgotPassword(
+  apiBaseUrl: string,
+  email: string,
+): Promise<{ message: string }> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/password/forgot", {
+    method: "POST",
+    body: { email },
+    schema: z.object({ message: z.string() }),
+  });
+  return res.data;
+}
+
+export async function resetPassword(
+  apiBaseUrl: string,
+  payload: { token: string; newPassword: string },
+): Promise<{ message: string }> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/password/reset", {
+    method: "POST",
+    body: payload,
+    schema: z.object({ message: z.string() }),
+  });
+  return res.data;
+}
+
+export async function changePassword(
+  apiBaseUrl: string,
+  accessToken: string,
+  payload: { currentPassword: string; newPassword: string },
+): Promise<AuthTokenResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/auth/password/change", {
+    method: "POST",
+    accessToken,
+    body: payload,
+    schema: AuthTokenResponseSchema,
+  });
+  return res.data;
+}
+
+export async function createOrganization(
+  apiBaseUrl: string,
+  accessToken: string,
+  payload: Record<string, unknown>,
+): Promise<OrganizationView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/organizations", {
+    method: "POST",
+    accessToken,
+    body: payload,
+    schema: OrganizationViewSchema,
+  });
+  return res.data;
+}
+
+export async function fetchCurrentOrganization(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<OrganizationView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/organizations/current", {
+    accessToken,
+    organizationId,
+    schema: OrganizationViewSchema,
+  });
+  return res.data;
+}
+
+export async function updateCurrentOrganization(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: Record<string, unknown>,
+): Promise<OrganizationView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/organizations/current", {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: OrganizationViewSchema,
+  });
+  return res.data;
+}
+
+export async function listTeams(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<TeamView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/teams", {
+    accessToken,
+    organizationId,
+    schema: z.array(TeamViewSchema),
+  });
+  return res.data;
+}
+
+export async function createTeam(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: { name: string; description?: string },
+): Promise<TeamView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/teams", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: TeamViewSchema,
+  });
+  return res.data;
+}
+
+export async function listMembers(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<MemberView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/members", {
+    accessToken,
+    organizationId,
+    schema: z.array(MemberViewSchema),
+  });
+  return res.data;
+}
+
+export async function updateMember(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  membershipId: string,
+  payload: Record<string, unknown>,
+): Promise<MemberView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/members/${membershipId}`, {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: MemberViewSchema,
+  });
+  return res.data;
+}
+
+export async function listInvitations(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<InvitationView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/members/invitations", {
+    accessToken,
+    organizationId,
+    schema: z.array(InvitationViewSchema),
+  });
+  return res.data;
+}
+
+export async function createInvitation(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: { email: string; role: OrganizationRole; teamId?: string | null },
+): Promise<InvitationView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/members/invitations", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: InvitationViewSchema,
+  });
+  return res.data;
+}
+
+export async function revokeInvitation(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  invitationId: string,
+): Promise<InvitationView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/members/invitations/${invitationId}/revoke`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: InvitationViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function acceptInvitation(
+  apiBaseUrl: string,
+  payload: { token: string; fullName?: string; password?: string },
+  accessToken?: string | null,
+): Promise<AuthTokenResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/invitations/accept", {
+    method: "POST",
+    accessToken,
+    body: payload,
+    schema: AuthTokenResponseSchema,
+  });
+  return res.data;
+}
+
+export async function fetchAuditLogs(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: { page?: number; size?: number; action?: string; resourceType?: string } = {},
+): Promise<AuditLogPage> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  if (params.action) query.set("action", params.action);
+  if (params.resourceType) query.set("resourceType", params.resourceType);
+  const qs = query.toString();
+
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/audit-logs${qs ? `?${qs}` : ""}`,
+    {
+      accessToken,
+      organizationId,
+      schema: AuditLogPageSchema,
+    },
+  );
+  return res.data;
+}
+
+export const DeviceViewSchema = z.object({
+  id: z.string(),
+  organizationId: z.string(),
+  userId: z.string(),
+  employeeName: z.string(),
+  employeeEmail: z.string(),
+  appDeviceId: z.string(),
+  model: z.string(),
+  osVersion: z.string(),
+  appVersion: z.string(),
+  recordingCapable: z.boolean(),
+  capabilityNotes: z.string().nullable(),
+  status: z.string(),
+  lastSeenAt: z.string().nullable(),
+  lastSyncAt: z.string().nullable(),
+  lastSyncErrorCategory: z.string().nullable(),
+  lastSyncErrorMessage: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export type DeviceView = z.infer<typeof DeviceViewSchema>;
+
+export const PairingTokenViewSchema = z.object({
+  id: z.string(),
+  pairingToken: z.string(),
+  organizationCode: z.string(),
+  organizationName: z.string(),
+  targetUserId: z.string(),
+  expiresAt: z.string(),
+});
+
+export type PairingTokenView = z.infer<typeof PairingTokenViewSchema>;
+
+export const CallTypeEnum = z.enum([
+  "INCOMING",
+  "OUTGOING",
+  "MISSED",
+  "REJECTED",
+  "BLOCKED",
+  "UNKNOWN",
+]);
+
+export type CallType = z.infer<typeof CallTypeEnum>;
+
+export const CallLogItemSchema = z.object({
+  id: z.string(),
+  eventTimestamp: z.string(),
+  callType: CallTypeEnum,
+  phoneNumber: z.string(),
+  phoneNormalized: z.string().nullable(),
+  phoneMasked: z.boolean(),
+  contactId: z.string().nullable(),
+  contactName: z.string().nullable(),
+  employeeUserId: z.string(),
+  employeeName: z.string(),
+  durationSeconds: z.number().nullable(),
+  source: z.string().nullable(),
+  deviceId: z.string(),
+  deviceModel: z.string(),
+  recordingAvailable: z.boolean(),
+  leadStatus: z.string().nullable(),
+  nextFollowUpAt: z.string().nullable(),
+  notesPreview: z.string().nullable(),
+  dealStatus: z.string().nullable(),
+});
+
+export type CallLogItem = z.infer<typeof CallLogItemSchema>;
+
+export const CallLogsPageSchema = z.object({
+  items: z.array(CallLogItemSchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+  hasEnrolledDevice: z.boolean(),
+  phoneMaskingApplied: z.boolean(),
+});
+
+export type CallLogsPageResponse = z.infer<typeof CallLogsPageSchema>;
+
+export const AmendmentViewSchema = z.object({
+  id: z.string(),
+  fieldName: z.string(),
+  previousValue: z.string().nullable(),
+  amendedValue: z.string(),
+  reason: z.string(),
+  amendedByUserId: z.string(),
+  amendedByName: z.string(),
+  createdAt: z.string(),
+});
+
+export type AmendmentView = z.infer<typeof AmendmentViewSchema>;
+
+export const CallDetailViewSchema = z.object({
+  id: z.string(),
+  clientEventUuid: z.string(),
+  callType: CallTypeEnum,
+  phoneNumber: z.string(),
+  phoneNormalized: z.string().nullable(),
+  phoneMasked: z.boolean(),
+  eventTimestamp: z.string(),
+  deviceTimezoneOffset: z.string().nullable(),
+  durationSeconds: z.number().nullable(),
+  source: z.string().nullable(),
+  syncSource: z.string(),
+  schemaVersion: z.string(),
+  employeeUserId: z.string(),
+  employeeName: z.string(),
+  employeeEmail: z.string(),
+  deviceId: z.string(),
+  deviceModel: z.string(),
+  deviceOsVersion: z.string(),
+  contactId: z.string().nullable(),
+  contactName: z.string().nullable(),
+  leadStatus: z.string().nullable(),
+  dealStatus: z.string().nullable(),
+  notesPreview: z.string().nullable(),
+  recordingAvailable: z.boolean(),
+  ingestedAt: z.string(),
+  amendments: z.array(AmendmentViewSchema),
+});
+
+export type CallDetailView = z.infer<typeof CallDetailViewSchema>;
+
+export interface CallLogFilterParams {
+  search?: string;
+  from?: string;
+  to?: string;
+  employeeId?: string;
+  callType?: CallType | "";
+  deviceId?: string;
+  recordingAvailable?: boolean | "";
+  page?: number;
+  size?: number;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
+}
+
+function buildCallQueryParams(params: CallLogFilterParams): string {
+  const query = new URLSearchParams();
+  if (params.search) query.set("search", params.search);
+  if (params.from) query.set("from", params.from);
+  if (params.to) query.set("to", params.to);
+  if (params.employeeId) query.set("employeeId", params.employeeId);
+  if (params.callType) query.set("callType", params.callType);
+  if (params.deviceId) query.set("deviceId", params.deviceId);
+  if (params.recordingAvailable !== undefined && params.recordingAvailable !== "") {
+    query.set("recordingAvailable", String(params.recordingAvailable));
+  }
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortDir) query.set("sortDir", params.sortDir);
+  const qs = query.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export async function listDevices(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<DeviceView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/devices", {
+    accessToken,
+    organizationId,
+    schema: z.array(DeviceViewSchema),
+  });
+  return res.data;
+}
+
+export async function createPairingToken(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  targetUserId?: string,
+): Promise<PairingTokenView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/devices/pairing-tokens", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: targetUserId ? { targetUserId } : {},
+    schema: PairingTokenViewSchema,
+  });
+  return res.data;
+}
+
+export async function revokeDevice(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  deviceId: string,
+): Promise<DeviceView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/devices/${deviceId}/revoke`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: DeviceViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function fetchCallEvents(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: CallLogFilterParams = {},
+): Promise<CallLogsPageResponse> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/call-events${buildCallQueryParams(params)}`,
+    {
+      accessToken,
+      organizationId,
+      schema: CallLogsPageSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function fetchCallDetail(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  callEventId: string,
+): Promise<CallDetailView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/call-events/${callEventId}`,
+    {
+      accessToken,
+      organizationId,
+      schema: CallDetailViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function addCallAmendment(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  callEventId: string,
+  payload: { fieldName: string; amendedValue: string; reason: string },
+): Promise<AmendmentView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/call-events/${callEventId}/amendments`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: payload,
+      schema: AmendmentViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function exportCallLogsCsvBlob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: CallLogFilterParams = {},
+): Promise<Blob> {
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const response = await fetch(
+    `${normalizedBase}/api/v1/call-events/export${buildCallQueryParams(params)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "X-Organization-Id": organizationId,
+        "X-Correlation-Id": correlationId,
+      },
+      credentials: "include",
+      cache: "no-store",
+    },
+  );
+
+  if (!response.ok) {
+    const rawBody: unknown = await response.json().catch(() => null);
+    const parsedError = ApiErrorSchema.safeParse(rawBody);
+    if (parsedError.success) {
+      throw new ApiClientError(
+        parsedError.data.message,
+        parsedError.data.code,
+        parsedError.data.status,
+        parsedError.data.correlationId,
+      );
+    }
+    throw new ApiClientError(
+      "Unable to export call logs",
+      "EXPORT_FAILED",
+      response.status,
+      response.headers.get("X-Correlation-Id") ?? correlationId,
+    );
+  }
+
+  return response.blob();
+}
+
+// ---------- Phase 4: CRM Contacts, Lead Statuses, Follow-ups, Opportunities ----------
+
+export const LeadStatusViewSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  label: z.string(),
+  colorToken: z.string(),
+  sortOrder: z.number(),
+  isDefault: z.boolean(),
+  active: z.boolean(),
+});
+export type LeadStatusView = z.infer<typeof LeadStatusViewSchema>;
+
+export const ContactPhoneViewSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  phoneNumber: z.string(),
+  phoneNormalized: z.string().nullable(),
+  isPrimary: z.boolean(),
+});
+export type ContactPhoneView = z.infer<typeof ContactPhoneViewSchema>;
+
+export const DuplicateCandidateSchema = z.object({
+  id: z.string(),
+  fullName: z.string(),
+  primaryPhone: z.string().nullable(),
+  email: z.string().nullable(),
+  leadStatus: z.string(),
+  matchReason: z.string(),
+});
+export type DuplicateCandidateView = z.infer<typeof DuplicateCandidateSchema>;
+
+export const NoteViewSchema = z.object({
+  id: z.string(),
+  contactId: z.string().nullable(),
+  callEventId: z.string().nullable(),
+  authorUserId: z.string(),
+  authorName: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+export type NoteView = z.infer<typeof NoteViewSchema>;
+
+export const TimelineItemSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  actorName: z.string(),
+  timestamp: z.string(),
+});
+export type TimelineItemView = z.infer<typeof TimelineItemSchema>;
+
+export const DealSummaryForContactSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: z.string(),
+  amount: z.number(),
+  currency: z.string(),
+  lastActivityAt: z.string(),
+  actualCloseAt: z.string().nullable(),
+});
+
+export const ContactSummarySchema = z.object({
+  id: z.string(),
+  ownerUserId: z.string().nullable(),
+  ownerName: z.string(),
+  fullName: z.string(),
+  primaryPhone: z.string().nullable(),
+  primaryPhoneNormalized: z.string().nullable(),
+  phoneMasked: z.boolean(),
+  email: z.string().nullable(),
+  company: z.string().nullable(),
+  source: z.string().nullable(),
+  leadStatus: z.string(),
+  tags: z.array(z.string()),
+  customFields: z.record(z.string(), z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ContactSummaryView = z.infer<typeof ContactSummarySchema>;
+
+export const ContactsPageSchema = z.object({
+  items: z.array(ContactSummarySchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+  phoneMaskingApplied: z.boolean(),
+});
+export type ContactsPageResponse = z.infer<typeof ContactsPageSchema>;
+
+export const ContactDetailSchema = z.object({
+  id: z.string(),
+  organizationId: z.string(),
+  ownerUserId: z.string().nullable(),
+  ownerName: z.string(),
+  fullName: z.string(),
+  primaryPhone: z.string().nullable(),
+  primaryPhoneNormalized: z.string().nullable(),
+  phoneMasked: z.boolean(),
+  email: z.string().nullable(),
+  company: z.string().nullable(),
+  source: z.string().nullable(),
+  leadStatus: z.string(),
+  tags: z.array(z.string()),
+  customFields: z.record(z.string(), z.string()),
+  phones: z.array(ContactPhoneViewSchema),
+  duplicateCandidates: z.array(DuplicateCandidateSchema),
+  notes: z.array(NoteViewSchema),
+  deals: z.array(DealSummaryForContactSchema),
+  timeline: z.array(TimelineItemSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ContactDetailView = z.infer<typeof ContactDetailSchema>;
+
+export const FollowUpStatusEnum = z.enum(["PENDING", "COMPLETED", "CANCELLED"]);
+export type FollowUpStatus = z.infer<typeof FollowUpStatusEnum>;
+
+export const FollowUpViewSchema = z.object({
+  id: z.string(),
+  contactId: z.string().nullable(),
+  contactName: z.string().nullable(),
+  callEventId: z.string().nullable(),
+  ownerUserId: z.string(),
+  ownerName: z.string(),
+  title: z.string(),
+  notes: z.string().nullable(),
+  dueAt: z.string(),
+  status: FollowUpStatusEnum,
+  overdue: z.boolean(),
+  completedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type FollowUpView = z.infer<typeof FollowUpViewSchema>;
+
+export const FollowUpsPageSchema = z.object({
+  items: z.array(FollowUpViewSchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+});
+export type FollowUpsPageResponse = z.infer<typeof FollowUpsPageSchema>;
+
+export const OpportunityStatusEnum = z.enum([
+  "OPEN",
+  "CLOSED_WON",
+  "CLOSED_LOST",
+  "REOPENED",
+]);
+export type OpportunityStatus = z.infer<typeof OpportunityStatusEnum>;
+
+export const StatusHistoryViewSchema = z.object({
+  id: z.string(),
+  previousStatus: z.string().nullable(),
+  newStatus: z.string(),
+  reason: z.string().nullable(),
+  changedByUserId: z.string(),
+  changedByName: z.string(),
+  changedAt: z.string(),
+});
+export type StatusHistoryView = z.infer<typeof StatusHistoryViewSchema>;
+
+export const OpportunityListItemSchema = z.object({
+  id: z.string(),
+  contactId: z.string(),
+  contactName: z.string(),
+  contactPhone: z.string().nullable(),
+  phoneMasked: z.boolean(),
+  ownerUserId: z.string(),
+  ownerName: z.string(),
+  title: z.string(),
+  status: OpportunityStatusEnum,
+  amount: z.number(),
+  currency: z.string(),
+  expectedCloseDate: z.string().nullable(),
+  actualCloseAt: z.string().nullable(),
+  closeReason: z.string().nullable(),
+  closeCount: z.number(),
+  totalCalls: z.number(),
+  totalDurationSeconds: z.number(),
+  lastCallAt: z.string().nullable(),
+  lastActivityAt: z.string(),
+  createdAt: z.string(),
+});
+export type OpportunityListItem = z.infer<typeof OpportunityListItemSchema>;
+
+export const OpportunitySummaryMetricsSchema = z.object({
+  totalClients: z.number(),
+  totalDeals: z.number(),
+  openDeals: z.number(),
+  closedWonDeals: z.number(),
+  closedLostDeals: z.number(),
+  closedDeals: z.number(),
+  reopenedDeals: z.number(),
+  conversionRatePercent: z.number(),
+  totalPipelineValue: z.number(),
+  closedWonValue: z.number(),
+  currency: z.string(),
+});
+export type OpportunitySummaryMetrics = z.infer<typeof OpportunitySummaryMetricsSchema>;
+
+export const OpportunitiesPageSchema = z.object({
+  items: z.array(OpportunityListItemSchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+  dateBasis: z.string(),
+  phoneMaskingApplied: z.boolean(),
+  summary: OpportunitySummaryMetricsSchema,
+});
+export type OpportunitiesPageResponse = z.infer<typeof OpportunitiesPageSchema>;
+
+export const OpportunityDetailSchema = z.object({
+  id: z.string(),
+  contactId: z.string(),
+  contactName: z.string(),
+  contactPhone: z.string().nullable(),
+  phoneMasked: z.boolean(),
+  ownerUserId: z.string(),
+  ownerName: z.string(),
+  title: z.string(),
+  status: OpportunityStatusEnum,
+  amount: z.number(),
+  currency: z.string(),
+  expectedCloseDate: z.string().nullable(),
+  actualCloseAt: z.string().nullable(),
+  closeReason: z.string().nullable(),
+  notes: z.string().nullable(),
+  closeCount: z.number(),
+  lastActivityAt: z.string(),
+  createdAt: z.string(),
+  history: z.array(StatusHistoryViewSchema),
+});
+export type OpportunityDetailView = z.infer<typeof OpportunityDetailSchema>;
+
+export async function listLeadStatuses(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  includeInactive = false,
+): Promise<LeadStatusView[]> {
+  const qs = includeInactive ? "?includeInactive=true" : "";
+  const res = await apiRequest(apiBaseUrl, `/api/v1/lead-statuses${qs}`, {
+    accessToken,
+    organizationId,
+    schema: z.array(LeadStatusViewSchema),
+  });
+  return res.data;
+}
+
+export async function createLeadStatus(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: { label: string; code?: string; colorToken?: string; sortOrder?: number },
+): Promise<LeadStatusView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/lead-statuses", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: LeadStatusViewSchema,
+  });
+  return res.data;
+}
+
+export async function updateLeadStatus(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  statusId: string,
+  payload: { label?: string; colorToken?: string; sortOrder?: number; active?: boolean },
+): Promise<LeadStatusView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/lead-statuses/${statusId}`, {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: LeadStatusViewSchema,
+  });
+  return res.data;
+}
+
+export async function listContacts(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: {
+    search?: string;
+    ownerUserId?: string;
+    leadStatus?: string;
+    page?: number;
+    size?: number;
+    sortBy?: string;
+    sortDir?: "asc" | "desc";
+  } = {},
+): Promise<ContactsPageResponse> {
+  const query = new URLSearchParams();
+  if (params.search) query.set("search", params.search);
+  if (params.ownerUserId) query.set("ownerUserId", params.ownerUserId);
+  if (params.leadStatus) query.set("leadStatus", params.leadStatus);
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortDir) query.set("sortDir", params.sortDir);
+  const qs = query.toString();
+  const res = await apiRequest(apiBaseUrl, `/api/v1/contacts${qs ? `?${qs}` : ""}`, {
+    accessToken,
+    organizationId,
+    schema: ContactsPageSchema,
+  });
+  return res.data;
+}
+
+export async function createContact(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: {
+    fullName: string;
+    phones: Array<{ label?: string; phoneNumber: string; isPrimary?: boolean }>;
+    email?: string;
+    company?: string;
+    source?: string;
+    leadStatus?: string;
+    ownerUserId?: string;
+    tags?: string[];
+    customFields?: Record<string, string>;
+    linkCallEventId?: string;
+  },
+): Promise<ContactDetailView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/contacts", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: ContactDetailSchema,
+  });
+  return res.data;
+}
+
+export async function getContactDetail(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  contactId: string,
+): Promise<ContactDetailView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/contacts/${contactId}`, {
+    accessToken,
+    organizationId,
+    schema: ContactDetailSchema,
+  });
+  return res.data;
+}
+
+export async function updateContact(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  contactId: string,
+  payload: Record<string, unknown>,
+): Promise<ContactDetailView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/contacts/${contactId}`, {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: ContactDetailSchema,
+  });
+  return res.data;
+}
+
+export async function mergeContacts(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  targetContactId: string,
+  payload: { sourceContactId: string; reason?: string },
+): Promise<ContactDetailView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/contacts/${targetContactId}/merge`, {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: ContactDetailSchema,
+  });
+  return res.data;
+}
+
+export async function addContactNote(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  contactId: string,
+  payload: { body: string; callEventId?: string },
+): Promise<NoteView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/contacts/${contactId}/notes`, {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: NoteViewSchema,
+  });
+  return res.data;
+}
+
+export async function linkCallContact(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  callEventId: string,
+  contactId: string,
+): Promise<void> {
+  await apiRequest<void>(apiBaseUrl, `/api/v1/call-events/${callEventId}/contact`, {
+    method: "PUT",
+    accessToken,
+    organizationId,
+    body: { contactId },
+  });
+}
+
+export async function updateCallLeadStatus(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  callEventId: string,
+  leadStatus: string,
+): Promise<void> {
+  await apiRequest<void>(apiBaseUrl, `/api/v1/call-events/${callEventId}/lead-status`, {
+    method: "PUT",
+    accessToken,
+    organizationId,
+    body: { leadStatus },
+  });
+}
+
+export async function listCallNotes(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  callEventId: string,
+): Promise<NoteView[]> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/call-events/${callEventId}/notes`, {
+    accessToken,
+    organizationId,
+    schema: z.array(NoteViewSchema),
+  });
+  return res.data;
+}
+
+export async function addCallNote(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  callEventId: string,
+  body: string,
+): Promise<NoteView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/call-events/${callEventId}/notes`, {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: { body },
+    schema: NoteViewSchema,
+  });
+  return res.data;
+}
+
+export async function listFollowUps(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: {
+    status?: FollowUpStatus | "";
+    ownerUserId?: string;
+    contactId?: string;
+    overdueOnly?: boolean;
+    page?: number;
+    size?: number;
+  } = {},
+): Promise<FollowUpsPageResponse> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.ownerUserId) query.set("ownerUserId", params.ownerUserId);
+  if (params.contactId) query.set("contactId", params.contactId);
+  if (params.overdueOnly !== undefined) query.set("overdueOnly", String(params.overdueOnly));
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  const qs = query.toString();
+  const res = await apiRequest(apiBaseUrl, `/api/v1/follow-ups${qs ? `?${qs}` : ""}`, {
+    accessToken,
+    organizationId,
+    schema: FollowUpsPageSchema,
+  });
+  return res.data;
+}
+
+export async function createFollowUp(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: {
+    contactId?: string;
+    callEventId?: string;
+    ownerUserId?: string;
+    title: string;
+    notes?: string;
+    dueAt: string;
+  },
+): Promise<FollowUpView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/follow-ups", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: FollowUpViewSchema,
+  });
+  return res.data;
+}
+
+export async function updateFollowUp(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  followUpId: string,
+  payload: {
+    title?: string;
+    notes?: string;
+    dueAt?: string;
+    ownerUserId?: string;
+    status?: FollowUpStatus;
+  },
+): Promise<FollowUpView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/follow-ups/${followUpId}`, {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: FollowUpViewSchema,
+  });
+  return res.data;
+}
+
+export async function listOpportunities(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: {
+    ownerUserId?: string;
+    status?: OpportunityStatus | "";
+    from?: string;
+    to?: string;
+    dateBasis?: string;
+    search?: string;
+    page?: number;
+    size?: number;
+    sortBy?: string;
+    sortDir?: "asc" | "desc";
+  } = {},
+): Promise<OpportunitiesPageResponse> {
+  const query = new URLSearchParams();
+  if (params.ownerUserId) query.set("ownerUserId", params.ownerUserId);
+  if (params.status) query.set("status", params.status);
+  if (params.from) query.set("from", params.from);
+  if (params.to) query.set("to", params.to);
+  if (params.dateBasis) query.set("dateBasis", params.dateBasis);
+  if (params.search) query.set("search", params.search);
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.sortDir) query.set("sortDir", params.sortDir);
+  const qs = query.toString();
+  const res = await apiRequest(apiBaseUrl, `/api/v1/opportunities${qs ? `?${qs}` : ""}`, {
+    accessToken,
+    organizationId,
+    schema: OpportunitiesPageSchema,
+  });
+  return res.data;
+}
+
+export async function createOpportunity(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: {
+    contactId: string;
+    ownerUserId?: string;
+    title: string;
+    amount: number;
+    currency?: string;
+    expectedCloseDate?: string;
+    notes?: string;
+  },
+): Promise<OpportunityDetailView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/opportunities", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: OpportunityDetailSchema,
+  });
+  return res.data;
+}
+
+export async function getOpportunityDetail(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  opportunityId: string,
+): Promise<OpportunityDetailView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/opportunities/${opportunityId}`, {
+    accessToken,
+    organizationId,
+    schema: OpportunityDetailSchema,
+  });
+  return res.data;
+}
+
+export async function closeOpportunity(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  opportunityId: string,
+  payload: {
+    outcome: "CLOSED_WON" | "CLOSED_LOST";
+    closeReason: string;
+    amount?: number;
+  },
+): Promise<OpportunityDetailView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/opportunities/${opportunityId}/close`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: payload,
+      schema: OpportunityDetailSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function reopenOpportunity(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  opportunityId: string,
+  payload: { reason: string },
+): Promise<OpportunityDetailView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/opportunities/${opportunityId}/reopen`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: payload,
+      schema: OpportunityDetailSchema,
+    },
+  );
+  return res.data;
+}
