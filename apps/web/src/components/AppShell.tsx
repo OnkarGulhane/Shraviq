@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  BarChart3,
   Briefcase,
   Building2,
   CalendarClock,
@@ -180,6 +181,12 @@ export function AppShell({
       label: "Deals",
       icon: Briefcase,
       visible: hasCapability("opportunities.manage"),
+    },
+    {
+      href: "/reports",
+      label: "Reports",
+      icon: BarChart3,
+      visible: hasCapability("reports.read"),
     },
     {
       href: "/org/employees",

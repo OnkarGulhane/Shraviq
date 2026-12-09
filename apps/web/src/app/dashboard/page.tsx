@@ -67,6 +67,13 @@ export default function DashboardPage() {
                   </Link>
                 </li>
               )}
+              {hasCapability("reports.read") && (
+                <li>
+                  <Link href="/reports" className="text-slate-700 underline hover:text-slate-900">
+                    View Analytics Reports &amp; Exports
+                  </Link>
+                </li>
+              )}
               {(hasCapability("devices.manage") || hasCapability("calls.read.own")) && (
                 <li>
                   <Link href="/org/devices" className="text-slate-700 underline hover:text-slate-900">

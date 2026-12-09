@@ -25,6 +25,7 @@ const mockAuthState = {
       "contacts.manage",
       "followups.manage",
       "opportunities.manage",
+      "reports.read",
     ],
     memberships: [
       {
@@ -39,6 +40,7 @@ const mockAuthState = {
           "contacts.manage",
           "followups.manage",
           "opportunities.manage",
+          "reports.read",
         ],
         teamId: null,
       },
@@ -76,6 +78,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: /Contacts/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Follow-ups/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Deals/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Reports/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Devices/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Teams/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Settings/i })).toBeInTheDocument();

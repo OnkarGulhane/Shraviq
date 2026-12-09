@@ -1532,3 +1532,424 @@ export async function reopenOpportunity(
   );
   return res.data;
 }
+
+// ---------- Phase 5: Reports, Excluded Phone Numbers, Async CSV/XLSX Exports ----------
+
+export const ExcludedNumberViewSchema = z.object({
+  id: z.string(),
+  phoneOriginal: z.string(),
+  phoneNormalized: z.string().nullable(),
+  reason: z.string().nullable(),
+  createdByUserId: z.string(),
+  createdByName: z.string(),
+  createdAt: z.string(),
+});
+export type ExcludedNumberView = z.infer<typeof ExcludedNumberViewSchema>;
+
+export const AggregateMetricsSchema = z.object({
+  totalCalls: z.number(),
+  connectedCalls: z.number(),
+  neverAttendedCount: z.number(),
+  notPickedUpByClientCount: z.number(),
+  uniqueClients: z.number(),
+  totalDurationSeconds: z.number(),
+  avgConnectedDurationSeconds: z.number(),
+  workingHoursCalls: z.number(),
+  workingHoursDurationSeconds: z.number(),
+  nonWorkingHoursCalls: z.number(),
+  nonWorkingHoursDurationSeconds: z.number(),
+});
+
+export const CallTypeSummaryRowSchema = z.object({
+  callType: CallTypeEnum,
+  count: z.number(),
+  totalDurationSeconds: z.number(),
+});
+
+export const EmployeeSummaryRowSchema = z.object({
+  employeeUserId: z.string(),
+  employeeName: z.string(),
+  totalCalls: z.number(),
+  totalDurationSeconds: z.number(),
+  connectedCalls: z.number(),
+  avgConnectedDurationSeconds: z.number(),
+  neverAttendedCount: z.number(),
+  notPickedUpByClientCount: z.number(),
+  uniqueClients: z.number(),
+  workingHoursCalls: z.number(),
+  workingHoursDurationSeconds: z.number(),
+  nonWorkingHoursCalls: z.number(),
+  nonWorkingHoursDurationSeconds: z.number(),
+  incomingCalls: z.number(),
+  outgoingCalls: z.number(),
+  missedCalls: z.number(),
+  rejectedCalls: z.number(),
+  blockedCalls: z.number(),
+});
+
+export const DayBreakdownRowSchema = z.object({
+  date: z.string(),
+  totalCalls: z.number(),
+  connectedCalls: z.number(),
+  totalDurationSeconds: z.number(),
+});
+
+export const HourBreakdownRowSchema = z.object({
+  hour: z.number(),
+  hourLabel: z.string(),
+  totalCalls: z.number(),
+  connectedCalls: z.number(),
+  totalDurationSeconds: z.number(),
+});
+
+export const MonthBreakdownRowSchema = z.object({
+  month: z.string(),
+  totalCalls: z.number(),
+  connectedCalls: z.number(),
+  totalDurationSeconds: z.number(),
+  uniqueClients: z.number(),
+});
+
+export const ReportCallItemSchema = z.object({
+  callEventId: z.string(),
+  eventTimestamp: z.string(),
+  callType: CallTypeEnum,
+  phoneNumber: z.string(),
+  contactName: z.string().nullable(),
+  employeeName: z.string(),
+});
+
+export const UniqueClientRowSchema = z.object({
+  clientKey: z.string(),
+  displayName: z.string(),
+  phoneNumber: z.string(),
+  totalCalls: z.number(),
+  connectedCalls: z.number(),
+  totalDurationSeconds: z.number(),
+  lastCallAt: z.string(),
+});
+
+export const SummaryReportResponseSchema = z.object({
+  timezone: z.string(),
+  workingWindowDescription: z.string(),
+  excludedNumbersApplied: z.boolean(),
+  excludedCallsOmitted: z.number(),
+  phoneMaskingApplied: z.boolean(),
+  kpis: AggregateMetricsSchema,
+  callTypeBreakdown: z.array(CallTypeSummaryRowSchema),
+  employeeSummaries: z.array(EmployeeSummaryRowSchema),
+  dayWiseBreakdown: z.array(DayBreakdownRowSchema),
+  hourlyBreakdown: z.array(HourBreakdownRowSchema),
+  monthlyBreakdown: z.array(MonthBreakdownRowSchema),
+  neverAttendedCalls: z.array(ReportCallItemSchema),
+  notPickedUpCalls: z.array(ReportCallItemSchema),
+  uniqueClientsList: z.array(UniqueClientRowSchema),
+});
+export type SummaryReportResponse = z.infer<typeof SummaryReportResponseSchema>;
+
+export const CallHistoryItemSchema = z.object({
+  id: z.string(),
+  eventTimestamp: z.string(),
+  callType: CallTypeEnum,
+  phoneNumber: z.string(),
+  contactName: z.string().nullable(),
+  employeeUserId: z.string(),
+  employeeName: z.string(),
+  durationSeconds: z.number().nullable(),
+  source: z.string().nullable(),
+  deviceModel: z.string(),
+  connected: z.boolean(),
+  insideWorkingHours: z.boolean(),
+  leadStatus: z.string().nullable(),
+  dealStatus: z.string().nullable(),
+});
+
+export const CallHistoryReportPageSchema = z.object({
+  items: z.array(CallHistoryItemSchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+  timezone: z.string(),
+  excludedCallsOmitted: z.number(),
+  phoneMaskingApplied: z.boolean(),
+});
+export type CallHistoryReportPage = z.infer<typeof CallHistoryReportPageSchema>;
+
+export const ExportJobStatusEnum = z.enum([
+  "QUEUED",
+  "PROCESSING",
+  "COMPLETED",
+  "FAILED",
+  "EXPIRED",
+]);
+export const ExportFormatEnum = z.enum(["CSV", "XLSX"]);
+export const ExportTypeEnum = z.enum(["CALL_HISTORY_REPORT", "SUMMARY_REPORT"]);
+
+export const ExportJobViewSchema = z.object({
+  id: z.string(),
+  exportType: ExportTypeEnum,
+  format: ExportFormatEnum,
+  status: ExportJobStatusEnum,
+  rowCount: z.number(),
+  fileName: z.string().nullable(),
+  requestedByUserId: z.string(),
+  requestedByName: z.string(),
+  errorCategory: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type ExportJobView = z.infer<typeof ExportJobViewSchema>;
+
+export const DownloadUrlViewSchema = z.object({
+  downloadUrl: z.string(),
+  fileName: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+});
+
+export interface ReportFilterParams {
+  fromDate?: string;
+  toDate?: string;
+  employeeId?: string;
+  callType?: CallType | "";
+  excludeNumbers?: boolean;
+  page?: number;
+  size?: number;
+}
+
+function buildReportQueryParams(params: ReportFilterParams): string {
+  const query = new URLSearchParams();
+  if (params.fromDate) query.set("fromDate", params.fromDate);
+  if (params.toDate) query.set("toDate", params.toDate);
+  if (params.employeeId) query.set("employeeId", params.employeeId);
+  if (params.callType) query.set("callType", params.callType);
+  if (params.excludeNumbers !== undefined) {
+    query.set("excludeNumbers", String(params.excludeNumbers));
+  }
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  const qs = query.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export async function fetchSummaryReport(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: ReportFilterParams = {},
+): Promise<SummaryReportResponse> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/reports/summary${buildReportQueryParams(params)}`,
+    {
+      accessToken,
+      organizationId,
+      schema: SummaryReportResponseSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function fetchCallHistoryReport(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: ReportFilterParams = {},
+): Promise<CallHistoryReportPage> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/reports/call-history${buildReportQueryParams(params)}`,
+    {
+      accessToken,
+      organizationId,
+      schema: CallHistoryReportPageSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function listExcludedNumbers(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<ExcludedNumberView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/reports/excluded-numbers", {
+    accessToken,
+    organizationId,
+    schema: z.array(ExcludedNumberViewSchema),
+  });
+  return res.data;
+}
+
+export async function addExcludedNumber(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: { phoneNumber: string; reason?: string },
+): Promise<ExcludedNumberView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/reports/excluded-numbers", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: ExcludedNumberViewSchema,
+  });
+  return res.data;
+}
+
+export async function removeExcludedNumber(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  exclusionId: string,
+): Promise<void> {
+  await apiRequest<void>(
+    apiBaseUrl,
+    `/api/v1/reports/excluded-numbers/${exclusionId}`,
+    {
+      method: "DELETE",
+      accessToken,
+      organizationId,
+    },
+  );
+}
+
+export async function requestReportExport(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: {
+    exportType: "CALL_HISTORY_REPORT" | "SUMMARY_REPORT";
+    format: "CSV" | "XLSX";
+    fromDate?: string;
+    toDate?: string;
+    employeeId?: string;
+    callType?: CallType | "";
+    excludeNumbers?: boolean;
+    forceAsync?: boolean;
+  },
+): Promise<
+  | { kind: "immediate"; blob: Blob; fileName: string }
+  | { kind: "queued"; job: ExportJobView }
+> {
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const response = await fetch(`${normalizedBase}/api/v1/exports/reports`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      "X-Organization-Id": organizationId,
+      "X-Correlation-Id": correlationId,
+    },
+    body: JSON.stringify({
+      ...payload,
+      callType: payload.callType || undefined,
+      employeeId: payload.employeeId || undefined,
+      fromDate: payload.fromDate || undefined,
+      toDate: payload.toDate || undefined,
+    }),
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  if (response.status === 202) {
+    const json: unknown = await response.json();
+    return { kind: "queued", job: ExportJobViewSchema.parse(json) };
+  }
+
+  if (!response.ok) {
+    const rawBody: unknown = await response.json().catch(() => null);
+    const parsedError = ApiErrorSchema.safeParse(rawBody);
+    if (parsedError.success) {
+      throw new ApiClientError(
+        parsedError.data.message,
+        parsedError.data.code,
+        parsedError.data.status,
+        parsedError.data.correlationId,
+      );
+    }
+    throw new ApiClientError(
+      "Unable to generate report export",
+      "EXPORT_FAILED",
+      response.status,
+      response.headers.get("X-Correlation-Id") ?? correlationId,
+    );
+  }
+
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="([^"]+)"/);
+  const ext = payload.format.toLowerCase();
+  const fileName = match?.[1] ?? `report.${ext}`;
+  return { kind: "immediate", blob: await response.blob(), fileName };
+}
+
+export async function listExportJobs(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<ExportJobView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/exports", {
+    accessToken,
+    organizationId,
+    schema: z.array(ExportJobViewSchema),
+  });
+  return res.data;
+}
+
+export async function triggerPendingExportProcessing(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<void> {
+  await apiRequest<void>(apiBaseUrl, "/api/v1/exports/process-pending", {
+    method: "POST",
+    accessToken,
+    organizationId,
+  });
+}
+
+export async function downloadQueuedExportBlob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  jobId: string,
+): Promise<{ blob: Blob; fileName: string }> {
+  const urlMeta = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/exports/${jobId}/download-url`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: DownloadUrlViewSchema,
+    },
+  );
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const response = await fetch(`${normalizedBase}${urlMeta.data.downloadUrl}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "X-Organization-Id": organizationId,
+      "X-Correlation-Id": correlationId,
+    },
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new ApiClientError(
+      "Unable to download export file",
+      "EXPORT_DOWNLOAD_FAILED",
+      response.status,
+      correlationId,
+    );
+  }
+  return {
+    blob: await response.blob(),
+    fileName: urlMeta.data.fileName ?? `export-${jobId}`,
+  };
+}

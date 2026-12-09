@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiClientError,
   addCallAmendment,
+  addExcludedNumber,
   apiRequest,
   closeOpportunity,
   createContact,
@@ -9,10 +10,12 @@ import {
   createPairingToken,
   exportCallLogsCsvBlob,
   fetchCallEvents,
+  fetchSummaryReport,
   fetchSystemHealth,
   mergeContacts,
   refreshSession,
   reopenOpportunity,
+  requestReportExport,
   revokeDevice,
 } from "../api-client";
 
@@ -501,5 +504,167 @@ describe("api-client", () => {
       { reason: "Add seats" },
     );
     expect(reopened.status).toBe("REOPENED");
+  });
+
+  it("fetches summary reports with date, employee, callType, and excludeNumbers filters", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          timezone: "Asia/Kolkata",
+          workingWindowDescription: "09:30-18:30 (Asia/Kolkata)",
+          excludedNumbersApplied: true,
+          excludedCallsOmitted: 2,
+          phoneMaskingApplied: false,
+          kpis: {
+            totalCalls: 4,
+            connectedCalls: 3,
+            neverAttendedCount: 1,
+            notPickedUpByClientCount: 0,
+            uniqueClients: 3,
+            totalDurationSeconds: 180,
+            avgConnectedDurationSeconds: 60,
+            workingHoursCalls: 3,
+            workingHoursDurationSeconds: 150,
+            nonWorkingHoursCalls: 1,
+            nonWorkingHoursDurationSeconds: 30,
+          },
+          callTypeBreakdown: [
+            { callType: "INCOMING", count: 2, totalDurationSeconds: 120 },
+          ],
+          employeeSummaries: [],
+          dayWiseBreakdown: [
+            {
+              date: "2026-12-09",
+              totalCalls: 4,
+              connectedCalls: 3,
+              totalDurationSeconds: 180,
+            },
+          ],
+          hourlyBreakdown: [],
+          monthlyBreakdown: [],
+          neverAttendedCalls: [],
+          notPickedUpCalls: [],
+          uniqueClientsList: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const summary = await fetchSummaryReport(
+      "http://localhost:8080",
+      "jwt",
+      "org-1",
+      {
+        fromDate: "2026-12-01",
+        toDate: "2026-12-09",
+        excludeNumbers: true,
+      },
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:8080/api/v1/reports/summary?fromDate=2026-12-01&toDate=2026-12-09&excludeNumbers=true",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(summary.excludedCallsOmitted).toBe(2);
+    expect(summary.kpis.connectedCalls).toBe(3);
+  });
+
+  it("submits excluded phone numbers for Owner/Admin management", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: "excl-1",
+          phoneOriginal: "+919800000099",
+          phoneNormalized: "+919800000099",
+          reason: "Internal QA handset",
+          createdByUserId: "user-owner",
+          createdByName: "Asha Owner",
+          createdAt: "2026-12-09T09:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const created = await addExcludedNumber(
+      "http://localhost:8080",
+      "jwt",
+      "org-1",
+      { phoneNumber: "+919800000099", reason: "Internal QA handset" },
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:8080/api/v1/reports/excluded-numbers",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(created.phoneNormalized).toBe("+919800000099");
+  });
+
+  it("handles immediate Blob (200) and async queued ExportJob (202) report export responses", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response("timestamp,callType\n2026-12-09,INCOMING\n", {
+          status: 200,
+          headers: {
+            "Content-Type": "text/csv",
+            "Content-Disposition": 'attachment; filename="call-history.csv"',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "job-1",
+            exportType: "CALL_HISTORY_REPORT",
+            format: "XLSX",
+            status: "QUEUED",
+            rowCount: 1500,
+            fileName: null,
+            requestedByUserId: "user-1",
+            requestedByName: "Asha Owner",
+            errorCategory: null,
+            errorMessage: null,
+            expiresAt: null,
+            completedAt: null,
+            createdAt: "2026-12-09T09:05:00Z",
+          }),
+          { status: 202, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const immediate = await requestReportExport(
+      "http://localhost:8080",
+      "jwt",
+      "org-1",
+      {
+        exportType: "CALL_HISTORY_REPORT",
+        format: "CSV",
+        excludeNumbers: true,
+      },
+    );
+
+    expect(immediate.kind).toBe("immediate");
+    if (immediate.kind === "immediate") {
+      expect(immediate.fileName).toBe("call-history.csv");
+      expect(immediate.blob).toBeInstanceOf(Blob);
+    }
+
+    const queued = await requestReportExport(
+      "http://localhost:8080",
+      "jwt",
+      "org-1",
+      {
+        exportType: "CALL_HISTORY_REPORT",
+        format: "XLSX",
+        forceAsync: true,
+      },
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(queued.kind).toBe("queued");
+    if (queued.kind === "queued") {
+      expect(queued.job.status).toBe("QUEUED");
+      expect(queued.job.format).toBe("XLSX");
+    }
   });
 });
