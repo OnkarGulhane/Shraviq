@@ -2,7 +2,7 @@
 
 **Phase:** Phase 0 Baseline  
 **Sources:** PRD v2.0 (§5.3–§5.7, §10) & SRS v1.0 (§1.5, §3.5–§3.11, §5, §10, Appendix B)  
-**Status:** Glossary/ERD baseline ready; **`TBD-008`/`TBD-021`/`TBD-022` approved; remaining `TBD-007` Metric Formulas require PO approval before Phase 5.**
+**Status:** Glossary/ERD baseline ready; **Phase 5 (`TBD-007`, `TBD-008`, `TBD-021`, `TBD-022`) formulas approved by Product Owner.**
 
 ---
 
@@ -145,18 +145,18 @@ erDiagram
 
 ## 4. Metric Formula Dictionary (`TBD-007`, `TBD-008`, `TBD-021`, `TBD-022`)
 
-> **WARNING (SRS §3.10 lines 1397–1435):** No report calculation may be implemented until the Product Owner formally approves each formula, timezone boundary rule, null handling, and sample fixtures. The candidates below are **proposals for PO sign-off**, not approved rules.
+> **Approved Phase 5 Baseline:** All formulas, org-timezone shift boundaries, null rules, and excluded-number rules below are formally approved by the Product Owner for Phase 5.
 
-| Metric | Status | Proposed Candidate Definition (For PO Decision) | Key Edge Cases to Confirm |
+| Metric | Status | Approved Definition | Null / Edge-Case Rule |
 |---|---|---|---|
-| **Total Calls** | `TBD-007` | Count of valid, non-duplicate `CallEvent` rows matching active filters (within org timezone date range), excluding `EXCLUDED_PHONE_NUMBER` entries. | Include `UNKNOWN` type? Exclude `BLOCKED`? |
-| **Connected Calls** | `TBD-007` | Calls where `call_type IN ('INCOMING', 'OUTGOING')` AND `duration_seconds > 0` (or `>= threshold` e.g., 1s). | Does `duration_seconds == 0` count as connected or unanswered? |
-| **Unique Clients** | `TBD-007` | `COUNT(DISTINCT COALESCE(contact_id::text, phone_normalized, phone_original))` over matching calls in the selected date window. | Should two numbers belonging to one Contact count as 1 unique client? |
-| **Never Attended** | `TBD-007` | Incoming calls (`MISSED` or `REJECTED` or incoming `duration_seconds == 0`) for a client phone/contact where the employee/org has **no subsequent connected call** within the selected date window (or within X hours). | Org-wide vs per-employee? Window boundary vs all-time? |
-| **Not Picked Up by Client** | `TBD-007` | Outgoing calls (`OUTGOING` with `duration_seconds == 0` or device unanswered state) where the client did not answer. | Distinguish client unanswered vs employee aborted before ringing? |
-| **Working Hours** | `APPROVED (TBD-022)` | **Schedule-based:** calls (or eligible activity) occurring inside configured org `working_start_time..working_end_time` (minus configured break duration, in org IANA timezone). *(Honors `RPT-012`.)* | Confirm weekend/holiday schedule & call-spanning-shift-boundary rule before Phase 5 fixtures. |
-| **Non-working Hours** | `APPROVED (TBD-022)` | Calls occurring outside the approved `Working Hours` schedule window (including break window if excluded, or outside start/end hours) in org timezone. | Confirm whether break duration counts as non-working time or excluded. |
-| **Average Connected Call Duration** | `TBD-007` | `SUM(duration_seconds for Connected Calls) / NULLIF(COUNT(Connected Calls), 0)` displayed in `mm:ss`. | Exclude `0s` calls via `Connected Calls` rule? |
-| **Deal Conversion Rate** | `TBD-007` | **Option A:** `COUNT(CLOSED_WON) / NULLIF(COUNT(CLOSED_WON) + COUNT(CLOSED_LOST), 0)`. **Option B:** `COUNT(CLOSED_WON) / NULLIF(Total Opportunities in date basis, 0)`. | Confirm denominator (`Closed Total` vs `All Created/Active Deals`) and date basis (`created_at` vs `actual_close_date`). |
-| **Total Clients (Opportunities)** | `TBD-007` | Count of distinct contacts linked to opportunities matching current filters. | Include contacts without opportunities? |
-| **Excluded Phone Numbers Scope** | `APPROVED (TBD-008, TBD-021)` | **Reports & Analytics only (`EXC-003`):** Excluded numbers are filtered out of Reports (`RPT-*`) and report exports, while remaining visible in Call Logs, Contacts, and AI workflows (subject to RBAC). | Confirm whether excluding a number applies retroactively to historical report queries (recommended: yes). |
+| **Total Calls** | `APPROVED (TBD-007)` | Count of valid, non-duplicate `CallEvent` rows matching active filters inside org timezone window, excluding `excluded_phone_numbers`. | Includes `INCOMING`, `OUTGOING`, `MISSED`, `REJECTED`, `BLOCKED`, `UNKNOWN` unless filtered by `callType`. |
+| **Connected Calls** | `APPROVED (TBD-007)` | Calls where `call_type IN ('INCOMING', 'OUTGOING')` AND `duration_seconds > 0`. | `duration_seconds == null` or `<= 0` is NOT connected. |
+| **Unique Clients** | `APPROVED (TBD-007)` | Distinct client identity key (`contact_id` if linked, else `phone_normalized`, else `phone_original`) over matching calls in the selected window. | Multiple phone numbers linked to the same Contact count as `1` unique client. |
+| **Never Attended** | `APPROVED (TBD-007)` | Incoming calls (`MISSED`, `REJECTED`, or `INCOMING` with `duration_seconds <= 0`) for a client key where no subsequent `Connected Call` occurs for that client key inside the selected window. | Checked chronologically by `event_timestamp` within the selected date window. |
+| **Not Picked Up by Client** | `APPROVED (TBD-007)` | `OUTGOING` calls with `duration_seconds IS NULL OR duration_seconds == 0`. | Zero/null outgoing duration represents unanswered outbound attempt. |
+| **Working Hours** | `APPROVED (TBD-022)` | Calls whose `event_timestamp` converted to org IANA timezone falls inside `[working_start_time, working_end_time)`; shift capacity reflects schedule minus `break_duration_minutes`. | Never inferred solely from call duration (`RPT-012`). |
+| **Non-working Hours** | `APPROVED (TBD-022)` | Calls whose org-timezone local time falls outside `[working_start_time, working_end_time)`. | Evaluated on call `event_timestamp` in org timezone. |
+| **Average Connected Call Duration** | `APPROVED (TBD-007)` | `SUM(duration_seconds for Connected Calls) / NULLIF(COUNT(Connected Calls), 0)`. | Returns `0` (`00:00`) when there are zero connected calls. |
+| **Deal Conversion Rate** | `APPROVED (TBD-007)` | `COUNT(CLOSED_WON) / NULLIF(COUNT(CLOSED_WON) + COUNT(CLOSED_LOST), 0)`. | Open/reopened deals excluded from denominator; returns `0.0%` when closed total is `0`. |
+| **Total Clients (Opportunities)** | `APPROVED (TBD-007)` | Count of distinct contacts linked to opportunities matching current filters. | Excludes deleted/merged tombstones via canonical `contact_id`. |
+| **Excluded Phone Numbers Scope** | `APPROVED (TBD-008, TBD-021)` | **Reports & report exports only (`EXC-003`):** Excluded numbers are omitted retroactively from Reports and report exports while remaining visible in Call Logs and Contacts. | Managed by `OWNER` and `ADMIN` only (`SETTINGS_MANAGE`). |

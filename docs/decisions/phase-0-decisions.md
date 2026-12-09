@@ -31,6 +31,10 @@
 | **CALL-016 — Phone Number Masking Behavior** | Mask middle digits (`******3210`) for **Employees and Managers** when `phone_masking_enabled = true`; **Owners and Admins** see full numbers (full numbers retained server-side for search/matching) | Enforced in Call Logs API responses and CSV exports. |
 | **CRM-007 — Org Lead Statuses** | Seed **`New`, `Contacted`, `Interested`, `Qualified`, `Not Interested`, `Converted`** by default and allow **Owner / Admin** customization | Stored per organization in `lead_statuses` table and selectable on contacts & call logs. |
 | **DEAL-004 — Opportunity Close / Reopen Permissions** | **Employees** manage/close/reopen their own assigned deals; **Managers** manage team deals; **Owner / Admin** manage org-wide deals | Enforced alongside `OpportunityStatusHistory` audit trail (`DEAL-005`, `DEAL-010`, `DEAL-011`). |
+| **TBD-007 — Report Metric Formulas** | Approved all candidate definitions in `domain-glossary-and-metrics.md` §4 (`Connected Calls` = INCOMING/OUTGOING `duration > 0`, `Never Attended` = missed/rejected/0s incoming with no subsequent connected call in window, `Not Picked Up` = OUTGOING `duration == 0`, `Unique Clients` = distinct contact/E.164 key, `Deal Conversion Rate` = `CLOSED_WON / (CLOSED_WON + CLOSED_LOST)`) | Locked for Phase 5 Summary, Breakdown Tabs, and unit fixture validation. |
+| **TBD-020 — Export Formats & Async Threshold** | **CSV + XLSX**, synchronous download up to **1,000 rows**, queued async `ExportJob` above **1,000 rows** (max **100,000 rows**) | Implemented via private `StoragePort`, background worker, and expiring download token. |
+| **RPT-007 — Analytical Tabs Scope** | Deliver P0 (`Summary`, `Employee Summary`, `Call History`) plus P1 tabs (`Day-wise`, `Hourly`, `Monthly`, `Never Attended`, `Not Picked Up`, `Unique Clients`) in Phase 5 | Shared filters applied consistently across cards, charts, tables, and exports. |
+| **EXC-001 / EXC-003 — Excluded Numbers Access** | **Owner and Admin only (`SETTINGS_MANAGE`)**, applied retroactively to **Reports and report exports only** | Excluded numbers remain visible in Call Logs and Contacts per `TBD-008/021`. |
 
 ---
 
@@ -38,8 +42,7 @@
 
 | ID | Topic | Required By | Current Status |
 |---|---|---|---|
-| **TBD-001** | Final product name, domain (`app.<domain>`, `api.<domain>`), and brand assets | **Phase 1 / Launch** | Using `callos` placeholder slug |
-| **TBD-007** | Formal sign-off on remaining 8 metric formulas (`domain-glossary-and-metrics.md` §4) | **Phase 0 / Phase 5** | Candidate formulas proposed; PO review needed before Phase 5 |
+| **TBD-001** | Final product name, domain (`app.<domain>`, `api.<domain>`), and brand assets | **Phase 1 / Launch** | Using `Shraviq` repository slug (`callos` technical code slug) |
 | **TBD-004** | Call recording notice/consent workflow & upload attestation copy | **Phase 0 / Phase 6** | Pending PO + Legal review |
 
 ---
@@ -54,4 +57,3 @@
 - `TBD-017`: Final retention periods per data type (Phase 0/10 — requires legal review)
 - `TBD-018`: Target load profile, tenant count, concurrency, calls/day (Phase 0/10)
 - `TBD-019`: Production availability SLA, RTO, RPO (Phase 10)
-- `TBD-020`: Supported export formats (CSV/XLSX) and row/size cap (Phase 5)
