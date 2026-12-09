@@ -1,0 +1,929 @@
+openapi: 3.1.0
+info:
+  title: CallOS Platform API
+  version: 0.4.0-phase4
+  description: >
+    Versioned REST API contract (`/api/v1`) for the AI-Powered Call Management &
+    Conversation Intelligence Platform. Covers Phase 1 system health/info, Phase 2
+    identity, sessions, organizations, teams, RBAC memberships, invitations,
+    settings, and audit logs, Phase 3 Android device enrollment, offline call sync,
+    RBAC Call Logs, masking, export, and amendments, and Phase 4 CRM Contacts,
+    Lead Statuses, Notes, Follow-ups, and Opportunities/Deals.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development server
+tags:
+  - name: System
+  - name: Auth
+  - name: Organizations
+  - name: Teams
+  - name: Members & Invitations
+  - name: Audit
+  - name: Devices
+  - name: Call Events
+  - name: CRM Contacts & Lead Statuses
+  - name: Follow-ups
+  - name: Opportunities / Deals
+paths:
+  /system/health:
+    get:
+      tags: [System]
+      summary: Application API and database health check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemHealthResponse"
+        "503":
+          description: Service or primary database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /system/info:
+    get:
+      tags: [System]
+      summary: Non-sensitive runtime build and environment metadata
+      responses:
+        "200":
+          description: Runtime metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemInfoResponse"
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user account
+      responses:
+        "201":
+          description: User registered and session issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in with email and password (rate limited, non-enumerating)
+      responses:
+        "200":
+          description: Authenticated session issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate HttpOnly refresh cookie and issue fresh access token (reuse detection enabled)
+      responses:
+        "200":
+          description: Rotated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke active refresh session family and clear cookie
+      responses:
+        "204":
+          description: Logged out
+  /auth/switch-organization:
+    post:
+      tags: [Auth]
+      summary: Select active organization for current session
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated access token bound to selected organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+  /auth/password/forgot:
+    post:
+      tags: [Auth]
+      summary: Request single-use password reset link (always returns 202)
+      responses:
+        "202":
+          description: Accepted
+  /auth/password/reset:
+    post:
+      tags: [Auth]
+      summary: Complete password reset using single-use token
+      responses:
+        "200":
+          description: Password updated
+  /auth/password/change:
+    post:
+      tags: [Auth]
+      summary: Change current password after verifying existing credential
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Password changed and sessions rotated
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Return current user profile, memberships, and active capabilities
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user session view
+  /organizations:
+    post:
+      tags: [Organizations]
+      summary: Create a new organization and assign creator as Owner
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created organization
+  /organizations/current:
+    get:
+      tags: [Organizations]
+      summary: Get active organization profile and settings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active organization
+    patch:
+      tags: [Organizations]
+      summary: Update active organization profile, timezone, working hours, or phone masking
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated organization
+  /teams:
+    get:
+      tags: [Teams]
+      summary: List teams in the active organization
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Teams list
+    post:
+      tags: [Teams]
+      summary: Create a team in the active organization
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created team
+  /teams/{teamId}:
+    patch:
+      tags: [Teams]
+      summary: Update a team in the active organization
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated team
+  /members:
+    get:
+      tags: [Members & Invitations]
+      summary: List organization members (RBAC and team scoped)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Member list
+  /members/{membershipId}:
+    patch:
+      tags: [Members & Invitations]
+      summary: Update member role, team, managed teams, or status (with last-owner protection)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated member
+  /members/invitations:
+    get:
+      tags: [Members & Invitations]
+      summary: List invitations for the active organization
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Invitation list
+    post:
+      tags: [Members & Invitations]
+      summary: Create and send a single-use expiring employee invitation
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created invitation
+  /members/invitations/{invitationId}/revoke:
+    post:
+      tags: [Members & Invitations]
+      summary: Revoke a pending invitation
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Revoked invitation
+  /invitations/accept:
+    post:
+      tags: [Members & Invitations]
+      summary: Accept a single-use organization invitation
+      responses:
+        "200":
+          description: Joined organization and issued session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+  /audit-logs:
+    get:
+      tags: [Audit]
+      summary: List append-only audit logs for the active organization (requires audit.read)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paginated audit records
+  /devices/pairing-tokens:
+    post:
+      tags: [Devices]
+      summary: Generate a short-lived single-use device pairing token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePairingTokenRequest"
+      responses:
+        "201":
+          description: Pairing token issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingTokenView"
+  /devices/pair:
+    post:
+      tags: [Devices]
+      summary: Exchange a single-use pairing token for revocable device credentials (UC-03)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairDeviceRequest"
+      responses:
+        "200":
+          description: Enrolled device credential issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairDeviceResult"
+  /devices:
+    get:
+      tags: [Devices]
+      summary: List enrolled devices (org-wide for admins/managers with devices.manage, own for employees)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Enrolled devices list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeviceView"
+  /devices/{deviceId}/revoke:
+    post:
+      tags: [Devices]
+      summary: Revoke an enrolled device and its credentials immediately (DEV-011, DEV-012)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Revoked device status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceView"
+  /devices/sync-status:
+    post:
+      tags: [Devices]
+      summary: Report device capabilities and sync error diagnostics from Android client
+      security:
+        - deviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceSyncStatusRequest"
+      responses:
+        "204":
+          description: Diagnostics updated
+  /call-events/sync:
+    post:
+      tags: [Call Events]
+      summary: Idempotently ingest a batch of call events from an enrolled Android device (UC-04)
+      security:
+        - deviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncBatchRequest"
+      responses:
+        "200":
+          description: Per-item sync results including ACCEPTED and DUPLICATE_ACKNOWLEDGED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncBatchResult"
+  /call-events:
+    get:
+      tags: [Call Events]
+      summary: Search, filter, sort, and paginate Call Logs (RBAC-scoped with server-side masking)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: employeeId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: callType
+          in: query
+          schema: { type: string, enum: [INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED, UNKNOWN] }
+        - name: deviceId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: recordingAvailable
+          in: query
+          schema: { type: boolean }
+        - name: leadStatus
+          in: query
+          schema: { type: string }
+        - name: dealStatus
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+        - name: sortBy
+          in: query
+          schema: { type: string, default: eventTimestamp }
+        - name: sortDir
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+      responses:
+        "200":
+          description: Paginated RBAC-scoped Call Logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallLogsPageResponse"
+  /call-events/export:
+    get:
+      tags: [Call Events]
+      summary: Export filtered Call Logs as CSV with formula-injection escaping and role-based phone masking
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: UTF-8 CSV attachment (`call-logs.csv`)
+          content:
+            text/csv:
+              schema:
+                type: string
+  /call-events/{callEventId}:
+    get:
+      tags: [Call Events]
+      summary: View permitted call detail including device info and amendments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: callEventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detailed call log record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallDetailView"
+  /call-events/{callEventId}/amendments:
+    post:
+      tags: [Call Events]
+      summary: Record an audited amendment without overwriting device-originated call facts (CALL-017)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: callEventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAmendmentRequest"
+      responses:
+        "200":
+          description: Created amendment record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AmendmentView"
+  /call-events/{callEventId}/contact:
+    put:
+      tags: [Call Events]
+      summary: Associate or correct the contact linked to a call event (CALL-008)
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: Call linked }
+  /call-events/{callEventId}/lead-status:
+    put:
+      tags: [Call Events]
+      summary: Update lead status from a call event and sync its linked contact (CALL-009)
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: Lead status updated }
+  /call-events/{callEventId}/notes:
+    get:
+      tags: [Call Events]
+      summary: List notes associated with a call event (CALL-010)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Call notes list }
+    post:
+      tags: [Call Events]
+      summary: Add a timestamped note to a call event and linked contact (CALL-010)
+      security:
+        - bearerAuth: []
+      responses:
+        "201": { description: Created note }
+  /contacts:
+    get:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Search, filter, sort, and paginate contacts (RBAC-scoped)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paginated contacts page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactsPageResponse"
+    post:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Create a contact, normalize phone numbers, and auto-link matching calls
+      security:
+        - bearerAuth: []
+      responses:
+        "201": { description: Contact detail with potential duplicates and timeline }
+  /contacts/{contactId}:
+    get:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: View contact profile, duplicate warnings, deals, and unified timeline (CRM-005, CRM-011)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Contact detail view }
+    patch:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Update contact profile, phones, ownership, or lead status (CRM-012)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Updated contact detail view }
+  /contacts/{targetContactId}/merge:
+    post:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Audited merge of duplicate source contact into survivor contact (CRM-006)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Survivor contact detail after merge }
+  /contacts/{contactId}/notes:
+    post:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Add timestamped note to contact (CRM-008)
+      security:
+        - bearerAuth: []
+      responses:
+        "201": { description: Created note }
+  /lead-statuses:
+    get:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: List configured lead statuses for the active organization (CRM-007)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Ordered lead statuses list }
+    post:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Create custom lead status (Owner/Admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "201": { description: Created lead status }
+  /lead-statuses/{statusId}:
+    patch:
+      tags: [CRM Contacts & Lead Statuses]
+      summary: Update custom lead status label/order/active state (Owner/Admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Updated lead status }
+  /follow-ups:
+    get:
+      tags: [Follow-ups]
+      summary: List, filter, and paginate scheduled follow-ups (CRM-009, CRM-010)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Paginated follow-ups page }
+    post:
+      tags: [Follow-ups]
+      summary: Create a UTC-stored follow-up task linked to contact/call
+      security:
+        - bearerAuth: []
+      responses:
+        "201": { description: Created follow-up }
+  /follow-ups/{followUpId}:
+    patch:
+      tags: [Follow-ups]
+      summary: Complete, cancel, reopen, reassign, or reschedule a follow-up
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Updated follow-up }
+  /opportunities:
+    get:
+      tags: [Opportunities / Deals]
+      summary: List deals, single-source filtered KPI metrics, and contact call stats (DEAL-006..008)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Filtered opportunities page and metrics summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpportunitiesPageResponse"
+    post:
+      tags: [Opportunities / Deals]
+      summary: Create an opportunity linked to contact and owner (DEAL-001, DEAL-002)
+      security:
+        - bearerAuth: []
+      responses:
+        "201": { description: Created opportunity detail }
+  /opportunities/{opportunityId}:
+    get:
+      tags: [Opportunities / Deals]
+      summary: View opportunity detail and immutable status transition history (DEAL-005)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Opportunity detail }
+  /opportunities/{opportunityId}/close:
+    post:
+      tags: [Opportunities / Deals]
+      summary: Close deal as CLOSED_WON or CLOSED_LOST with required outcome and reason (DEAL-009)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Closed opportunity detail }
+  /opportunities/{opportunityId}/reopen:
+    post:
+      tags: [Opportunities / Deals]
+      summary: Reopen a closed deal preserving prior closure history (DEAL-010, DEAL-011)
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Reopened opportunity detail }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    deviceAuth:
+      type: http
+      scheme: bearer
+      description: Revocable Android device bearer credential prefixed with `dev_`
+  schemas:
+    SystemHealthResponse:
+      type: object
+      required: [status, service, environment, timestampUtc]
+      properties:
+        status:
+          type: string
+          enum: [UP, DEGRADED, DOWN]
+        service:
+          type: string
+        environment:
+          type: string
+        database:
+          type: string
+          enum: [UP, DOWN]
+        timestampUtc:
+          type: string
+          format: date-time
+    SystemInfoResponse:
+      type: object
+      required: [appName, version, apiVersion, environment, mode]
+      properties:
+        appName:
+          type: string
+        version:
+          type: string
+        apiVersion:
+          type: string
+        environment:
+          type: string
+        mode:
+          type: string
+    AuthTokenResponse:
+      type: object
+      required: [accessToken, user]
+      properties:
+        accessToken:
+          type: string
+        user:
+          type: object
+    ApiErrorResponse:
+      type: object
+      required: [code, message, status, correlationId, timestampUtc]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        status:
+          type: integer
+        correlationId:
+          type: string
+        timestampUtc:
+          type: string
+          format: date-time
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, reason]
+            properties:
+              field:
+                type: string
+              reason:
+                type: string
+    CreatePairingTokenRequest:
+      type: object
+      properties:
+        targetUserId:
+          type: string
+          format: uuid
+          nullable: true
+    PairingTokenView:
+      type: object
+      required: [id, pairingToken, organizationCode, organizationName, targetUserId, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        pairingToken: { type: string }
+        organizationCode: { type: string }
+        organizationName: { type: string }
+        targetUserId: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+    PairDeviceRequest:
+      type: object
+      required: [pairingToken, appDeviceId, model, osVersion, appVersion]
+      properties:
+        pairingToken: { type: string, maxLength: 128 }
+        appDeviceId: { type: string, minLength: 4, maxLength: 128 }
+        model: { type: string, maxLength: 120 }
+        osVersion: { type: string, maxLength: 64 }
+        appVersion: { type: string, maxLength: 64 }
+        recordingCapable: { type: boolean, nullable: true }
+        capabilityNotes: { type: string, maxLength: 255, nullable: true }
+    PairDeviceResult:
+      type: object
+      required: [deviceId, organizationId, organizationName, organizationCode, userId, employeeName, deviceToken, expiresAt]
+      properties:
+        deviceId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        organizationName: { type: string }
+        organizationCode: { type: string }
+        userId: { type: string, format: uuid }
+        employeeName: { type: string }
+        deviceToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+    DeviceView:
+      type: object
+      required: [id, organizationId, userId, employeeName, employeeEmail, appDeviceId, model, osVersion, appVersion, recordingCapable, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        employeeName: { type: string }
+        employeeEmail: { type: string }
+        appDeviceId: { type: string }
+        model: { type: string }
+        osVersion: { type: string }
+        appVersion: { type: string }
+        recordingCapable: { type: boolean }
+        capabilityNotes: { type: string, nullable: true }
+        status: { type: string }
+        lastSeenAt: { type: string, format: date-time, nullable: true }
+        lastSyncAt: { type: string, format: date-time, nullable: true }
+        lastSyncErrorCategory: { type: string, nullable: true }
+        lastSyncErrorMessage: { type: string, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    DeviceSyncStatusRequest:
+      type: object
+      properties:
+        recordingCapable: { type: boolean, nullable: true }
+        capabilityNotes: { type: string, maxLength: 255, nullable: true }
+        appVersion: { type: string, maxLength: 64, nullable: true }
+        osVersion: { type: string, maxLength: 64, nullable: true }
+        errorCategory: { type: string, maxLength: 64, nullable: true }
+        errorMessage: { type: string, maxLength: 255, nullable: true }
+    SyncEventDto:
+      type: object
+      required: [clientEventUuid, callType, phoneOriginal, eventTimestamp]
+      properties:
+        clientEventUuid: { type: string, format: uuid }
+        callType: { type: string, enum: [INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED, UNKNOWN] }
+        phoneOriginal: { type: string, maxLength: 64 }
+        eventTimestamp: { type: string, format: date-time }
+        deviceTimezoneOffset: { type: string, maxLength: 16, nullable: true }
+        durationSeconds: { type: integer, nullable: true }
+        simSource: { type: string, maxLength: 64, nullable: true }
+        syncSource: { type: string, maxLength: 32, nullable: true }
+        schemaVersion: { type: string, maxLength: 16, nullable: true }
+    SyncBatchRequest:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/SyncEventDto"
+    SyncBatchResult:
+      type: object
+      required: [acceptedCount, duplicateCount, rejectedCount, results]
+      properties:
+        acceptedCount: { type: integer }
+        duplicateCount: { type: integer }
+        rejectedCount: { type: integer }
+        results:
+          type: array
+          items:
+            type: object
+            required: [clientEventUuid, status]
+            properties:
+              clientEventUuid: { type: string, format: uuid }
+              status: { type: string, enum: [ACCEPTED, DUPLICATE_ACKNOWLEDGED, REJECTED] }
+              callEventId: { type: string, format: uuid, nullable: true }
+              errorCode: { type: string, nullable: true }
+              errorMessage: { type: string, nullable: true }
+    CallLogsPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages, hasEnrolledDevice, phoneMaskingApplied]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        hasEnrolledDevice: { type: boolean }
+        phoneMaskingApplied: { type: boolean }
+    CallDetailView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        clientEventUuid: { type: string, format: uuid }
+        callType: { type: string }
+        phoneNumber: { type: string }
+        phoneNormalized: { type: string, nullable: true }
+        phoneMasked: { type: boolean }
+        eventTimestamp: { type: string, format: date-time }
+        deviceTimezoneOffset: { type: string, nullable: true }
+        durationSeconds: { type: integer, nullable: true }
+        source: { type: string, nullable: true }
+        syncSource: { type: string }
+        schemaVersion: { type: string }
+        employeeUserId: { type: string, format: uuid }
+        employeeName: { type: string }
+        employeeEmail: { type: string }
+        deviceId: { type: string, format: uuid }
+        deviceModel: { type: string }
+        deviceOsVersion: { type: string }
+        contactId: { type: string, format: uuid, nullable: true }
+        contactName: { type: string, nullable: true }
+        leadStatus: { type: string, nullable: true }
+        dealStatus: { type: string, nullable: true }
+        notesPreview: { type: string, nullable: true }
+        recordingAvailable: { type: boolean }
+        ingestedAt: { type: string, format: date-time }
+        amendments:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmendmentView"
+    AddAmendmentRequest:
+      type: object
+      required: [fieldName, amendedValue, reason]
+      properties:
+        fieldName: { type: string, maxLength: 64 }
+        amendedValue: { type: string, maxLength: 255 }
+        reason: { type: string, maxLength: 255 }
+    AmendmentView:
+      type: object
+      required: [id, fieldName, amendedValue, reason, amendedByUserId, amendedByName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        fieldName: { type: string }
+        previousValue: { type: string, nullable: true }
+        amendedValue: { type: string }
+        reason: { type: string }
+        amendedByUserId: { type: string, format: uuid }
+        amendedByName: { type: string }
+        createdAt: { type: string, format: date-time }
+    ContactsPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages, phoneMaskingApplied]
+      properties:
+        items:
+          type: array
+          items: { type: object }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        phoneMaskingApplied: { type: boolean }
+    OpportunitiesPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages, dateBasis, phoneMaskingApplied, summary]
+      properties:
+        items:
+          type: array
+          items: { type: object }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        dateBasis: { type: string, enum: [lastActivityAt, createdAt, actualCloseAt] }
+        phoneMaskingApplied: { type: boolean }
+        summary: { type: object }
