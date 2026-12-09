@@ -431,7 +431,7 @@ public class CallLogService {
                 event.getDealStatus());
     }
 
-    static String csvCell(String raw) {
+    public static String csvCell(String raw) {
         String safe = raw == null ? "" : raw;
         if (!safe.isEmpty()) {
             char first = safe.charAt(0);

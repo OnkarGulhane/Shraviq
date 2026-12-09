@@ -484,8 +484,9 @@ public class OpportunityService {
         }
         long closed = won + lost;
         long total = deals.size();
-        double conversionRate = total > 0
-                ? BigDecimal.valueOf(won * 100.0 / total)
+        // TBD-007 approved formula: CLOSED_WON / (CLOSED_WON + CLOSED_LOST)
+        double conversionRate = closed > 0
+                ? BigDecimal.valueOf(won * 100.0 / closed)
                         .setScale(1, RoundingMode.HALF_UP)
                         .doubleValue()
                 : 0.0;
