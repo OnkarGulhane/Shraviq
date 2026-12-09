@@ -1,0 +1,12 @@
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  auth:
+    jwt-secret: ${JWT_SECRET:local-dev-only-secret-change-before-staging-32b}
+    cookie-secure: false
+  email:
+    provider: ${EMAIL_PROVIDER:mock}

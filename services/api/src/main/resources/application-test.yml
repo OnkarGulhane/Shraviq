@@ -1,0 +1,30 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:callos_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+springdoc:
+  api-docs:
+    enabled: true
+
+app:
+  env: test
+  web-base-url: http://localhost:3000
+  cors:
+    allowed-origins: http://localhost:3000
+  auth:
+    jwt-secret: test-suite-only-signing-key-minimum-32-bytes-long
+    access-token-ttl-seconds: 900
+    refresh-token-ttl-seconds: 604800
+    refresh-cookie-name: callos_refresh
+    cookie-secure: false
+    password-reset-ttl-seconds: 1800
+    invitation-ttl-seconds: 604800
+  email:
+    provider: mock
+    from-address: noreply@test.local
