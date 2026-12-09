@@ -1,0 +1,113 @@
+# System Architecture & Architecture Decision Records (ADRs)
+
+**Phase:** Phase 0 Baseline  
+**Sources:** PRD v2.0 (§6, §7, Appendix B) & SRS v1.0 (§2, §4.2, §6.3, §6.7, §11)
+
+---
+
+## 1. High-Level System Context & Deployment Topology
+
+```mermaid
+flowchart TB
+    subgraph Clients["Client Applications"]
+        Web["Web Client (Next.js / TypeScript)<br/>Hosted: Vercel"]
+        Android["Android Companion App (Kotlin / Room / WorkManager)<br/>Physical Android Devices"]
+    end
+
+    subgraph CorePlatform["Core Backend & Async Processing (Dockerized on Render)"]
+        API["Core Backend API<br/>Java 21 / Spring Boot 3.x Modular Monolith<br/>REST /api/v1 + OpenAPI"]
+        Worker["Background Worker Process<br/>Exports, Signed Webhooks, Notifications, Retention"]
+        AISvc["AI / Media Service (Phases 6-7)<br/>Python / FastAPI (Internal Only)"]
+    end
+
+    subgraph DataInfra["Managed External Infrastructure (Provider-Portable)"]
+        PG["Managed PostgreSQL<br/>Tenant-Scoped Relational Store (Flyway)"]
+        S3["Private S3-Compatible Object Storage<br/>Audio, Exports, Invoice PDFs"]
+        Queue["Durable Queue / Redis<br/>Async Jobs & Rate Coordination"]
+    end
+
+    subgraph ExternalProviders["External Adapters"]
+        AIExt["STT & LLM Providers"]
+        PayExt["Payment Gateway (Signed Webhooks)"]
+        EmailExt["Transactional Email Provider"]
+        CRMExt["Customer CRM / Webhook Receivers (HTTPS)"]
+    end
+
+    Web -->|"HTTPS JSON /api/v1"| API
+    Android -->|"HTTPS JSON /api/v1 (Device Token)"| API
+    Web -.->|"Short-lived Signed Upload/Download"| S3
+    Android -.->|"Short-lived Signed Audio Upload"| S3
+
+    API --> PG
+    API --> S3
+    API --> Queue
+    API --> PayExt
+    API --> EmailExt
+
+    Queue --> Worker
+    Worker --> PG
+    Worker --> S3
+    Worker --> CRMExt
+    Worker --> EmailExt
+    Worker -->|"Internal Authenticated Contract"| AISvc
+    AISvc --> S3
+    AISvc --> AIExt
+```
+
+### Portability Guarantees (`PRD §7.8`, `SRS §11.4`)
+- No domain logic lives in Vercel Serverless Functions or Render-specific SDKs.
+- All persistent backend/worker/AI units build as standard Docker images.
+- Standard PostgreSQL SQL (no proprietary DB lock-in unless approved by ADR).
+- Object storage (`StoragePort`), queue (`JobQueuePort`), email (`EmailPort`), payments (`PaymentGatewayPort`), and AI providers (`SpeechToTextPort`, `LlmInsightPort`) remain behind backend interfaces.
+
+---
+
+## 2. Architecture Decision Records (ADRs)
+
+### ADR-001: Modular Monolith First for Core Backend
+- **Status:** `Accepted` (per PRD §6.2 & SRS §2.1)
+- **Decision:** Build the core backend in Java 21 + Spring Boot 3.x as a modular monolith separated by domain packages (`identity`, `organization`, `device`, `calls`, `crm`, `deals`, `reports`, `recording`, `transcription`, `integrations`, `billing`, `audit`). Background worker shares domain contracts or runs from the same codebase; Python/FastAPI AI service is introduced separately only when Phases 6–7 begin.
+- **Rationale:** Prevents premature microservices overhead, simplifies ACID transactions across tenant boundaries, and keeps Render operational costs low during early phases.
+
+### ADR-002: Web Authentication Transport (`HttpOnly` Cookies vs. Bearer Tokens)
+- **Status:** `Approved`
+- **Decision:** Use **Short-lived Access Bearer Token held in browser memory + `HttpOnly`, `Secure`, `SameSite` Refresh Cookie** for Web (`apps/web`), and independent revocable `DeviceCredential` / device-scoped bearer tokens for Android (`DEV-004`).
+- **Rationale:** Protects refresh credentials against XSS via `HttpOnly` cookie attributes, avoids storing long-lived bearer secrets in `localStorage`/`sessionStorage`, and keeps Vercel-to-Render `/api/v1` API requests clean. Refresh endpoint (`/auth/refresh`, `/auth/logout`) must enforce strict origin checks / CSRF protection and refresh-token rotation with reuse detection (`AUTH-005`).
+
+### ADR-003: Multi-Organization Active Context & Instant Revocation
+- **Status:** `Proposed (Phase 0/2)`
+- **Context:** Users have global identities (`User`) and can belong to multiple organizations (`ORG-008`). Deactivated members must lose access immediately or within the session revocation window (`ORG-007`).
+- **Decision Proposal:** Every authenticated request carries an explicit active organization claim/header validated against a cached/DB-backed active `Membership` + session `token_version` (or revocation table). Client-supplied `organization_id` headers are validated against membership on every request (`ORG-010`), never trusted blindly.
+
+### ADR-004: Durable Queue & Rate-Limit Store (`TBD-010`)
+- **Status:** `Approved`
+- **Decision:** Start with a **PostgreSQL transactional outbox / durable job queue** (using `SKIP LOCKED` / transactional outbox pattern) in Phases 1–5, and add **Redis** later when multi-instance scaling, distributed rate limiting, or high-throughput job coordination warrants it.
+- **Rationale:** Minimizes Render service sprawl and cost in early phases while guaranteeing transactional consistency between domain mutations and queued events (`INT-005`, `EXP-003`, `REC-006`). Queue operations sit behind `JobQueuePort` so switching to Redis or another broker requires zero business-logic rewrites.
+
+### ADR-005: Private S3-Compatible Object Storage (`TBD-011`)
+- **Status:** `Approved`
+- **Decision:** Target **Cloudflare R2** (private S3-compatible bucket, zero egress fees) behind `StoragePort` abstraction.
+- **Constraint:** Must support S3 v4 presigned PUT/GET URLs, server-side encryption, strict private-only access (`REC-010`), and object lifecycle/deletion policies.
+
+### ADR-006: Managed PostgreSQL & Transactional Email Providers (`TBD-012`, `TBD-013`)
+- **Status:** `Approved`
+- **Approved PostgreSQL (`TBD-012`):** **Render Managed PostgreSQL** (standard PostgreSQL 16+, Flyway migrations, automated backups; vendor-portable via standard JDBC/SQL).
+- **Approved Email Provider (`TBD-013`):** **Resend HTTP API adapter** behind `EmailPort` (with safe mock/console adapter for local/test environments).
+
+### ADR-007: Android Call-Event Capture & Recording Feasibility (`TBD-002`, `TBD-003`)
+- **Status:** `Approved (Phase 3 Baseline)`
+- **Target Range (`TBD-002`):** **Android 10+ (API 29) to Android 15 (targetSdk 35)** across Samsung, Xiaomi, OnePlus, and Stock Android devices.
+- **Distribution Channel:** **Private Enterprise APK / Managed Google Play** (`READ_CALL_LOG` permitted with org consent and clear in-app disclosure).
+- **Approved MVP Strategy (`TBD-003`):** **Call metadata first + user-uploaded recordings**. Android device-captured call recording remains disabled/marked unsupported (`DEV-006`, `DEV-014`) unless explicitly verified per device/OS combination with legal consent (`TBD-004`).
+
+### ADR-008: AI STT/LLM Providers & Prompt-Injection Isolation (`TBD-005`, `TBD-006`, `ASEC-001..008`)
+- **Status:** `Partially Approved (Language = English Locked; Vendor Selection Phase 6/7)`
+- **Approved Initial Language (`TBD-005`):** **English** for MVP-1 transcription and AI evaluation. Hindi, Marathi, and code-switched Hinglish/Minglish move to P1/P2 expansion.
+- **Security Controls:** Transcript text enters strictly inside a delimited untrusted data block; LLM has **zero** tools, DB access, or network access; output must pass strict Pydantic JSON schema validation before persistence.
+
+### ADR-009: Phase 4 CRM Contacts, Configurable Lead Statuses, Audited Merge & Opportunity State Machine (`CRM-*`, `DEAL-*`)
+- **Status:** `Approved (Phase 4 Baseline)`
+- **Contacts & Normalization:** Contacts support one or more phone numbers (`contact_phones`) preserving raw original input alongside E.164 normalization (`PhoneNumberUtils`) for call auto-matching (`CRM-004`) and non-blocking potential duplicate detection (`CRM-005`).
+- **Audited Merge (`CRM-006`):** Merging transfers secondary phones, notes, follow-ups, linked call events, and opportunities onto the survivor contact while soft-tombstoning the source contact (`merged_into_contact_id`) and recording both timeline and audit events.
+- **Lead Statuses (`CRM-007`):** Default statuses (`New`, `Contacted`, `Interested`, `Qualified`, `Not Interested`, `Converted`) are seeded per organization and customizable by Owner/Admin (`SETTINGS_MANAGE`).
+- **Opportunities / Deals (`DEAL-001`–`DEAL-011`):** Enforces valid `OPEN -> CLOSED_WON | CLOSED_LOST -> REOPENED` transitions requiring explicit outcome and reason on closure while retaining prior closure history in `opportunity_status_history`. Employees control own assigned deals, Managers control team deals, and Owners/Admins control org deals.

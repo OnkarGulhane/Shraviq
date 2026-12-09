@@ -1,0 +1,43 @@
+# Environment & secrets (never commit real secrets)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.jks
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Java / Maven
+services/api/target/
+services/api/.mvn/timing.properties
+*.log
+
+# Node / Next.js
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/coverage/
+apps/web/playwright-report/
+apps/web/test-results/
+apps/web/tsconfig.tsbuildinfo
+*.tsbuildinfo
+npm-debug.log*
+
+# Android (Phase 3+)
+apps/android/.gradle/
+apps/android/build/
+apps/android/**/build/
+apps/android/local.properties
+
+# Python AI Service (Phase 6+)
+services/ai-service/.venv/
+services/ai-service/__pycache__/
+*.pyc

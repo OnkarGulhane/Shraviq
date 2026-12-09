@@ -1,0 +1,57 @@
+# Phase 0 Decisions & TBD Register Log
+
+**Updated:** 2026-12-08  
+**Sources:** SRS §15 (`TBD-001`–`TBD-022`), PRD §19, and Product Owner Phase 0 Decisions
+
+---
+
+## 1. Approved Phase 0 & Phase 1 Decisions
+
+| ID / Topic | Decision Approved by Product Owner | Impacted Phases / Modules |
+|---|---|---|
+| **PRD Q1 — Target Customer Segment** | **Sales and inside-sales SMB teams** | Optimizes Phase 0/4/5 workflows for lead progression, follow-ups, call conversion, and deal closing. |
+| **TBD-002 / TBD-003 — MVP Audio & Android Strategy** | **Call metadata first + user-uploaded recordings** (add Android device capture only where physical device-matrix tests pass) | Guarantees Phases 3–5 deliver full metadata + CRM value without blocking on OEM/Play Store recording restrictions; Phase 6 supports user/authorized uploads first. |
+| **TBD-005 — Initial Transcription Languages** | **English** | Simplifies initial STT benchmarking and evaluation dataset for Phase 6/7 (Hindi/Marathi/code-switched speech deferred to P1/P2). |
+| **TBD-008 / TBD-021 — Excluded Phone Numbers Scope** | **Reports and Analytics only** (excluded numbers remain visible in Call Logs, CRM, and AI unless hidden by RBAC) | Locks `EXC-003` / `EXC-005` behavior for Phase 5 reporting queries. |
+| **TBD-009 — Role-Permission Matrix** | **Employees** manage own/assigned calls, contacts, follow-ups, own reports, and own recordings; **Managers** access team scope (calls, reports, deals, team recordings) | Unblocks Phase 2 RBAC matrix implementation (`screen-inventory-and-flows.md` §3). |
+| **TBD-010 — Queue & Rate-Limit Strategy** | **PostgreSQL transactional outbox/job queue initially; add Redis when scaling/rate-limiting needs it** | Keeps Phase 1 infra lean while preserving ACID outbox durability (`ADR-004`). |
+| **TBD-011 — Object Storage Provider** | **Cloudflare R2** (S3-compatible, private bucket, zero egress) | Isolated behind `StoragePort` (`ADR-005`). |
+| **TBD-012 — Managed PostgreSQL Provider** | **Render Managed PostgreSQL** | Standard PostgreSQL 16+, Flyway migrations, automated backups (`ADR-006`). |
+| **TBD-022 — Working Hours Calculation** | **Schedule-based:** calls occurring inside configured organization working start/end hours minus break duration (org timezone) | Feeds `RPT-006`, `RPT-012`, and `SET-008` cleanly without inferring work hours from call duration. |
+| **ADR-002 — Web Auth Transport** | **Short-lived Access Bearer Token in memory + `HttpOnly` Refresh Cookie** (Android uses revocable `DeviceCredential`) | Balances XSS resistance with clean Vercel-to-Render cross-origin API calls (`ADR-002`). |
+| **R-01 — MVP Release & Billing Boundary** | **Ship MVP-1 after Phase 5/7 with seeded/manual plan entitlements (`P0`); live payment gateway & GST invoices in Phase 9 (`P1`)** | Accelerates first production launch while honoring SRS billing controls once enabled. |
+| **R-02 — Webhook Event Naming** | Standardize on SRS event names (`opportunity.status_changed`, `followup.created`, `call.created`, `call.updated`, `lead.status_changed`, `transcript.completed`) | Canonical contract for Phase 8 webhooks and OpenAPI docs. |
+| **R-03 — Contact Merge Priority** | **Included in Phase 4** (PO approved both `CRM-005` duplicate detection and `CRM-006` audited merge in Phase 4) | Ships complete deduplication & safe merge with secondary phone/note/call/deal provenance intact. |
+| **R-04 — `NotificationPreference` Priority** | **P1** (SRS `SET-006`) — retain entity in logical ERD for future notification preferences | Aligns PRD §10 data model with SRS §3.14 priority. |
+| **R-05 — Phone Masking Setting** | **P0** (`CALL-016`) — add `phone_masking_enabled` (and mask rule) to Organization Settings (`SET-*`) | Ensures Call Logs masking has an explicit organization configuration source. |
+| **TBD-013 — Email Provider & Rules** | **Resend API adapter behind `EmailPort`** (plus safe console/mock adapter for local/test) | Used in Phase 2 for invitation and password-reset emails (`AUTH-003`, `ORG-005`). |
+| **Phase 2 Onboarding Policy (`AUTH-001`)** | **Allow immediate sign-in & org creation on registration** (with `email_verified` flag for optional verification); require single-use token verification on invitations & password resets | Smooth onboarding without blocking initial organization setup. |
+| **TBD-002 — Target Android Devices & Min OS** | **Android 10+ (API 29) through Android 15 (targetSdk 35)** across Samsung, Xiaomi, OnePlus, Stock devices | Sets Android `minSdk=29` / `targetSdk=35` and physical device matrix scope (`ADR-007`). |
+| **ADR-007 — Android Distribution Channel** | **Private Enterprise APK / Managed Google Play** | Supports permitted `READ_CALL_LOG` metadata collection with explicit org consent and clear in-app notices. |
+| **CALL-016 — Phone Number Masking Behavior** | Mask middle digits (`******3210`) for **Employees and Managers** when `phone_masking_enabled = true`; **Owners and Admins** see full numbers (full numbers retained server-side for search/matching) | Enforced in Call Logs API responses and CSV exports. |
+| **CRM-007 — Org Lead Statuses** | Seed **`New`, `Contacted`, `Interested`, `Qualified`, `Not Interested`, `Converted`** by default and allow **Owner / Admin** customization | Stored per organization in `lead_statuses` table and selectable on contacts & call logs. |
+| **DEAL-004 — Opportunity Close / Reopen Permissions** | **Employees** manage/close/reopen their own assigned deals; **Managers** manage team deals; **Owner / Admin** manage org-wide deals | Enforced alongside `OpportunityStatusHistory` audit trail (`DEAL-005`, `DEAL-010`, `DEAL-011`). |
+
+---
+
+## 2. Remaining Pre-Phase-1 / Phase-Specific Inputs Needed
+
+| ID | Topic | Required By | Current Status |
+|---|---|---|---|
+| **TBD-001** | Final product name, domain (`app.<domain>`, `api.<domain>`), and brand assets | **Phase 1 / Launch** | Using `callos` placeholder slug |
+| **TBD-007** | Formal sign-off on remaining 8 metric formulas (`domain-glossary-and-metrics.md` §4) | **Phase 0 / Phase 5** | Candidate formulas proposed; PO review needed before Phase 5 |
+| **TBD-004** | Call recording notice/consent workflow & upload attestation copy | **Phase 0 / Phase 6** | Pending PO + Legal review |
+
+---
+
+## 3. Later-Phase TBDs (Tracked, Non-Blocking for Phase 1)
+
+- `TBD-006`: Exact STT & LLM vendor selection (Phase 6/7)
+- `TBD-013`: Email provider & notification delivery rules (Phase 2)
+- `TBD-014`: Payment gateway, GST/tax calculation, invoice numbering, refunds, proration (Phase 9)
+- `TBD-015`: Commercial plan names, prices, quotas, add-on packs, grace period (Phase 9)
+- `TBD-016`: First prebuilt CRM connector selection (Phase 8)
+- `TBD-017`: Final retention periods per data type (Phase 0/10 — requires legal review)
+- `TBD-018`: Target load profile, tenant count, concurrency, calls/day (Phase 0/10)
+- `TBD-019`: Production availability SLA, RTO, RPO (Phase 10)
+- `TBD-020`: Supported export formats (CSV/XLSX) and row/size cap (Phase 5)
