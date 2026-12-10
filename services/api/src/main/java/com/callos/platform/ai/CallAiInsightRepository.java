@@ -18,4 +18,6 @@ public interface CallAiInsightRepository extends JpaRepository<CallAiInsightEnti
             UUID organizationId, Collection<UUID> recordingIds);
 
     void deleteByOrganizationIdAndRecordingId(UUID organizationId, UUID recordingId);
+
+    long countByOrganizationIdAndRecordingIdIn(UUID organizationId, Collection<UUID> recordingIds);
 }

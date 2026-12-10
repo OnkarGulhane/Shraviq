@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,6 +23,36 @@ public interface WebhookDeliveryRepository
 
     long countByOrganizationIdAndStatusInAndCreatedAtAfter(
             UUID organizationId, Collection<WebhookDeliveryStatus> statuses, Instant since);
+
+    long countByStatusIn(Collection<WebhookDeliveryStatus> statuses);
+
+    long countByStatus(WebhookDeliveryStatus status);
+
+    @Query("""
+            SELECT d.id FROM WebhookDeliveryEntity d
+            WHERE d.organizationId = :orgId
+              AND d.status IN :terminalStatuses
+              AND d.updatedAt < :cutoff
+            """)
+    List<UUID> findTerminalDeliveryIdsBefore(
+            @Param("orgId") UUID organizationId,
+            @Param("terminalStatuses") Collection<WebhookDeliveryStatus> terminalStatuses,
+            @Param("cutoff") Instant cutoff);
+
+    @Modifying
+    @Query("""
+            UPDATE WebhookDeliveryEntity d
+            SET d.replayedFromDeliveryId = null
+            WHERE d.organizationId = :orgId
+              AND d.replayedFromDeliveryId IN :deliveryIds
+            """)
+    void clearReplayReferences(
+            @Param("orgId") UUID organizationId, @Param("deliveryIds") Collection<UUID> deliveryIds);
+
+    @Modifying
+    @Query("DELETE FROM WebhookDeliveryEntity d WHERE d.organizationId = :orgId AND d.id IN :deliveryIds")
+    int deleteByOrganizationIdAndIdIn(
+            @Param("orgId") UUID organizationId, @Param("deliveryIds") Collection<UUID> deliveryIds);
 
     @Query(
             value = "SELECT * FROM webhook_deliveries "

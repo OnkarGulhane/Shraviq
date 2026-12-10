@@ -43,3 +43,10 @@ app:
   billing:
     provider: mock
     razorpay-webhook-secret: test-razorpay-webhook-secret
+  rate-limit:
+    provider: memory
+  security:
+    hsts-enabled: false
+    fail-on-insecure-defaults: true
+  ops:
+    retention-scheduler-enabled: false

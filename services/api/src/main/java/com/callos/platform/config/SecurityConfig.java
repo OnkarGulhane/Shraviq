@@ -4,6 +4,7 @@ import com.callos.platform.security.DeviceAuthenticationFilter;
 import com.callos.platform.security.JwtAuthenticationFilter;
 import com.callos.platform.security.SecurityErrorWriter;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 
 /**
  * Security baseline: stateless user JWT auth + revocable Android device token auth +
@@ -27,18 +29,34 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
             DeviceAuthenticationFilter deviceAuthenticationFilter,
-            ObjectMapper objectMapper) throws Exception {
+            ObjectMapper objectMapper,
+            ObjectProvider<SecurityProperties> securityPropertiesProvider) throws Exception {
+        SecurityProperties secProps = securityPropertiesProvider.getIfAvailable(
+                () -> new SecurityProperties(false, true));
         return http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .headers(headers -> headers
-                        .contentTypeOptions(Customizer.withDefaults())
-                        .frameOptions(frame -> frame.deny())
-                        .referrerPolicy(ref -> ref.policy(
-                                ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
+                .headers(headers -> {
+                    headers
+                            .contentTypeOptions(Customizer.withDefaults())
+                            .frameOptions(frame -> frame.deny())
+                            .referrerPolicy(ref -> ref.policy(
+                                    ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                            .permissionsPolicy(perm -> perm.policy(
+                                    "camera=(), microphone=(), geolocation=()"));
+                    headers.addHeaderWriter(new StaticHeadersWriter(
+                            "X-Permitted-Cross-Domain-Policies", "none"));
+                    if (secProps.isHstsEnabled()) {
+                        headers.httpStrictTransportSecurity(hsts -> hsts
+                                .maxAgeInSeconds(31_536_000L)
+                                .includeSubDomains(true));
+                    } else {
+                        headers.httpStrictTransportSecurity(hsts -> hsts.disable());
+                    }
+                })
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/actuator/health",

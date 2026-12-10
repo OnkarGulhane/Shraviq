@@ -1,6 +1,7 @@
 package com.callos.platform.exports;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,4 +25,17 @@ public interface ExportJobRepository extends JpaRepository<ExportJobEntity, UUID
 
     List<ExportJobEntity> findByStatusAndExpiresAtBefore(
             ExportJobStatus status, Instant cutoff);
+
+    long countByOrganizationIdAndStatusIn(UUID organizationId, Collection<ExportJobStatus> statuses);
+
+    long countByStatusIn(Collection<ExportJobStatus> statuses);
+
+    @Query("""
+            SELECT j FROM ExportJobEntity j
+            WHERE j.organizationId = :orgId
+              AND j.status IN ('COMPLETED', 'FAILED', 'EXPIRED')
+              AND j.createdAt < :cutoff
+            """)
+    List<ExportJobEntity> findPurgeCandidates(
+            @Param("orgId") UUID organizationId, @Param("cutoff") Instant cutoff);
 }

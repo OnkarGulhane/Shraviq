@@ -29,6 +29,11 @@ public interface TranscriptionJobRepository extends JpaRepository<TranscriptionJ
             nativeQuery = true)
     List<TranscriptionJobEntity> lockNextQueuedJobs(@Param("batchSize") int batchSize);
 
+    long countByOrganizationIdAndStatusIn(
+            UUID organizationId, Collection<TranscriptionJobStatus> statuses);
+
+    long countByStatusIn(Collection<TranscriptionJobStatus> statuses);
+
     @Query(
             value = "SELECT COALESCE(SUM(COALESCE(r.duration_seconds, 60)), 0) "
                     + "FROM transcription_jobs j JOIN recordings r ON j.recording_id = r.id "

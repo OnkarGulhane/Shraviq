@@ -1,6 +1,10 @@
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/xml,text/html,text/plain,text/css,application/javascript
 
 spring:
   application:
@@ -14,6 +18,10 @@ spring:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/callos_local}
     username: ${DB_USER:callos_dev}
     password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
   jpa:
     open-in-view: false
     hibernate:
@@ -26,7 +34,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       probes:
@@ -116,3 +124,16 @@ app:
     grace-period-days: ${BILLING_GRACE_PERIOD_DAYS:7}
     checkout-ttl-seconds: ${BILLING_CHECKOUT_TTL_SECONDS:1800}
     invoice-url-ttl-seconds: ${BILLING_INVOICE_URL_TTL_SECONDS:300}
+  rate-limit:
+    provider: ${RATE_LIMIT_PROVIDER:memory}
+  security:
+    hsts-enabled: ${SECURITY_HSTS_ENABLED:false}
+    fail-on-insecure-defaults: ${SECURITY_FAIL_ON_INSECURE_DEFAULTS:true}
+  ops:
+    availability-target-percent: ${OPS_AVAILABILITY_TARGET:99.5}
+    rpo-hours: ${OPS_RPO_HOURS:24}
+    rto-hours: ${OPS_RTO_HOURS:4}
+    target-api-p95-ms: ${OPS_TARGET_API_P95_MS:500}
+    target-report-p95-ms: ${OPS_TARGET_REPORT_P95_MS:2000}
+    retention-scheduler-enabled: ${OPS_RETENTION_SCHEDULER_ENABLED:}
+    retention-cron: ${OPS_RETENTION_CRON:0 15 2 * * *}

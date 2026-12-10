@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
  * with periodic per-bucket stale window eviction (TBD-010).
  */
 @Component
+@ConditionalOnProperty(name = "app.rate-limit.provider", havingValue = "memory", matchIfMissing = true)
 public class InMemoryRateLimiter implements RateLimiterPort {
 
     private static final int EVICTION_CHECK_INTERVAL = 256;

@@ -1,5 +1,6 @@
 package com.callos.platform.recordings;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,4 +29,33 @@ public interface RecordingRepository
 
     List<RecordingEntity> findByOrganizationIdAndCallEventIdOrderByCreatedAtDesc(
             UUID organizationId, UUID callEventId);
+
+    long countByOrganizationIdAndRetentionStateAndStatusNot(
+            UUID organizationId, RetentionState retentionState, RecordingStatus status);
+
+    @Query("""
+            SELECT r FROM RecordingEntity r
+            WHERE r.organizationId = :orgId
+              AND r.status IN ('AVAILABLE', 'PENDING_UPLOAD')
+              AND r.retentionState <> 'LEGAL_HOLD'
+              AND ((r.retainUntil IS NOT NULL AND r.retainUntil < :now)
+                   OR r.createdAt < :recordingCutoff)
+            """)
+    List<RecordingEntity> findExpiredEligibleForPurge(
+            @Param("orgId") UUID organizationId,
+            @Param("now") Instant now,
+            @Param("recordingCutoff") Instant recordingCutoff);
+
+    @Query("""
+            SELECT COUNT(r) FROM RecordingEntity r
+            WHERE r.organizationId = :orgId
+              AND r.status IN ('AVAILABLE', 'PENDING_UPLOAD')
+              AND r.retentionState = 'LEGAL_HOLD'
+              AND ((r.retainUntil IS NOT NULL AND r.retainUntil < :now)
+                   OR r.createdAt < :recordingCutoff)
+            """)
+    long countExpiredUnderLegalHold(
+            @Param("orgId") UUID organizationId,
+            @Param("now") Instant now,
+            @Param("recordingCutoff") Instant recordingCutoff);
 }

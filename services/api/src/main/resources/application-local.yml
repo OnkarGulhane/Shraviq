@@ -25,3 +25,7 @@ app:
     scheduler-enabled: ${INTEGRATIONS_SCHEDULER_ENABLED:true}
   billing:
     provider: ${BILLING_PROVIDER:mock}
+  rate-limit:
+    provider: ${RATE_LIMIT_PROVIDER:memory}
+  ops:
+    retention-scheduler-enabled: ${OPS_RETENTION_SCHEDULER_ENABLED:false}

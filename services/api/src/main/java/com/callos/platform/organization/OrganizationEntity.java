@@ -81,6 +81,18 @@ public class OrganizationEntity {
     @Column(name = "recording_retention_days", nullable = false)
     private int recordingRetentionDays;
 
+    @Column(name = "call_retention_days", nullable = false)
+    private int callRetentionDays;
+
+    @Column(name = "export_retention_days", nullable = false)
+    private int exportRetentionDays;
+
+    @Column(name = "webhook_retention_days", nullable = false)
+    private int webhookRetentionDays;
+
+    @Column(name = "audit_retention_days", nullable = false)
+    private int auditRetentionDays;
+
     @Column(name = "status", nullable = false, length = 32)
     private String status;
 
@@ -121,6 +133,10 @@ public class OrganizationEntity {
                 "By uploading or attaching call audio, you confirm required participant notice and consent under organization policy.";
         this.recordingStorageQuotaBytes = 1073741824L;
         this.recordingRetentionDays = 180;
+        this.callRetentionDays = 1095;
+        this.exportRetentionDays = 7;
+        this.webhookRetentionDays = 90;
+        this.auditRetentionDays = 365;
         this.status = status;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
@@ -300,6 +316,38 @@ public class OrganizationEntity {
 
     public void setRecordingRetentionDays(int recordingRetentionDays) {
         this.recordingRetentionDays = recordingRetentionDays;
+    }
+
+    public int getCallRetentionDays() {
+        return callRetentionDays;
+    }
+
+    public void setCallRetentionDays(int callRetentionDays) {
+        this.callRetentionDays = callRetentionDays;
+    }
+
+    public int getExportRetentionDays() {
+        return exportRetentionDays;
+    }
+
+    public void setExportRetentionDays(int exportRetentionDays) {
+        this.exportRetentionDays = exportRetentionDays;
+    }
+
+    public int getWebhookRetentionDays() {
+        return webhookRetentionDays;
+    }
+
+    public void setWebhookRetentionDays(int webhookRetentionDays) {
+        this.webhookRetentionDays = webhookRetentionDays;
+    }
+
+    public int getAuditRetentionDays() {
+        return auditRetentionDays;
+    }
+
+    public void setAuditRetentionDays(int auditRetentionDays) {
+        this.auditRetentionDays = auditRetentionDays;
     }
 
     public String getStatus() {
