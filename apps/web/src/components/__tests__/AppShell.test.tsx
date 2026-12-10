@@ -87,5 +87,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: /Settings/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Audit Logs/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Employees/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Integrations/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Billing/i })).not.toBeInTheDocument();
   });
 });

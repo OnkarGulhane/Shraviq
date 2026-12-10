@@ -2544,6 +2544,703 @@ export async function applyAiFollowUpSuggestion(
   return res.data;
 }
 
+// ---------- Phase 8: Integrations, Signed Webhooks & CRM Connectors ----------
+
+export const IntegrationConnectorTypeEnum = z.enum([
+  "CUSTOM_WEBHOOK",
+  "ZOHO_CRM_FLOW",
+  "ZAPIER",
+  "PABBLY_CONNECT",
+  "MAKE",
+  "LEADSQUARED",
+  "ODOO",
+  "B2B_BRICKS",
+]);
+export type IntegrationConnectorType = z.infer<
+  typeof IntegrationConnectorTypeEnum
+>;
+
+export const IntegrationStatusEnum = z.enum([
+  "ACTIVE",
+  "PAUSED",
+  "FAILED",
+  "DISCONNECTED",
+]);
+export type IntegrationStatus = z.infer<typeof IntegrationStatusEnum>;
+
+export const WebhookDeliveryStatusEnum = z.enum([
+  "QUEUED",
+  "SENDING",
+  "DELIVERED",
+  "RETRY_SCHEDULED",
+  "FAILED",
+  "DEAD_LETTER",
+]);
+export type WebhookDeliveryStatus = z.infer<typeof WebhookDeliveryStatusEnum>;
+
+export const IntegrationHealthCountersSchema = z.object({
+  activeConnections: z.number(),
+  pausedConnections: z.number(),
+  deliveredLast24h: z.number(),
+  failedLast24h: z.number(),
+  inQueueCount: z.number(),
+});
+export type IntegrationHealthCounters = z.infer<
+  typeof IntegrationHealthCountersSchema
+>;
+
+export const CatalogEntrySchema = z.object({
+  connectorType: IntegrationConnectorTypeEnum,
+  displayName: z.string(),
+  category: z.string(),
+  availability: z.string(),
+  priority: z.string(),
+  description: z.string(),
+  setupInstructions: z.string(),
+  supportsAuthHeader: z.boolean(),
+});
+export type CatalogEntry = z.infer<typeof CatalogEntrySchema>;
+
+export const EventDescriptorSchema = z.object({
+  eventType: z.string(),
+  description: z.string(),
+  samplePayloadJson: z.string(),
+});
+export type EventDescriptor = z.infer<typeof EventDescriptorSchema>;
+
+export const CatalogAndHealthResponseSchema = z.object({
+  health: IntegrationHealthCountersSchema,
+  catalog: z.array(CatalogEntrySchema),
+  supportedEvents: z.array(EventDescriptorSchema),
+  schemaVersion: z.string(),
+  verificationGuideMarkdown: z.string(),
+});
+export type CatalogAndHealthResponse = z.infer<
+  typeof CatalogAndHealthResponseSchema
+>;
+
+export const IntegrationViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  connectorType: IntegrationConnectorTypeEnum,
+  status: IntegrationStatusEnum,
+  endpointUrl: z.string(),
+  subscribedEvents: z.array(z.string()),
+  signingSecretMasked: z.string(),
+  authHeaderName: z.string().nullable(),
+  authTokenMasked: z.string().nullable(),
+  config: z.record(z.string(), z.string()),
+  lastTestedAt: z.string().nullable(),
+  lastTestStatus: z.string().nullable(),
+  lastTestMessage: z.string().nullable(),
+  lastDeliveryAt: z.string().nullable(),
+  lastDeliveryStatus: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type IntegrationView = z.infer<typeof IntegrationViewSchema>;
+
+export const CreatedIntegrationViewSchema = z.object({
+  integration: IntegrationViewSchema,
+  signingSecret: z.string(),
+});
+export type CreatedIntegrationView = z.infer<
+  typeof CreatedIntegrationViewSchema
+>;
+
+export const TestIntegrationResultSchema = z.object({
+  integration: IntegrationViewSchema,
+  success: z.boolean(),
+  httpStatus: z.number().nullable(),
+  latencyMs: z.number(),
+  responseCategory: z.string(),
+  safeDiagnostic: z.string(),
+});
+export type TestIntegrationResult = z.infer<typeof TestIntegrationResultSchema>;
+
+export const WebhookDeliveryViewSchema = z.object({
+  id: z.string(),
+  integrationId: z.string(),
+  integrationName: z.string(),
+  connectorType: IntegrationConnectorTypeEnum,
+  webhookEventId: z.string(),
+  eventType: z.string(),
+  status: WebhookDeliveryStatusEnum,
+  attemptCount: z.number(),
+  maxAttempts: z.number(),
+  nextAttemptAt: z.string(),
+  lastAttemptAt: z.string().nullable(),
+  lastHttpStatus: z.number().nullable(),
+  lastLatencyMs: z.number().nullable(),
+  responseCategory: z.string().nullable(),
+  safeErrorMessage: z.string().nullable(),
+  replayedFromDeliveryId: z.string().nullable(),
+  replayCount: z.number(),
+  deliveredAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type WebhookDeliveryView = z.infer<typeof WebhookDeliveryViewSchema>;
+
+export const DeliveryPageResponseSchema = z.object({
+  items: z.array(WebhookDeliveryViewSchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+});
+export type DeliveryPageResponse = z.infer<typeof DeliveryPageResponseSchema>;
+
+export const DeliveryAttemptViewSchema = z.object({
+  id: z.string(),
+  attemptNumber: z.number(),
+  replay: z.boolean(),
+  httpStatus: z.number().nullable(),
+  latencyMs: z.number().nullable(),
+  responseCategory: z.string(),
+  safeDiagnostic: z.string().nullable(),
+  attemptedAt: z.string(),
+});
+export type DeliveryAttemptView = z.infer<typeof DeliveryAttemptViewSchema>;
+
+export const DeliveryDetailViewSchema = z.object({
+  delivery: WebhookDeliveryViewSchema,
+  schemaVersion: z.string(),
+  payloadJson: z.string(),
+  attempts: z.array(DeliveryAttemptViewSchema),
+});
+export type DeliveryDetailView = z.infer<typeof DeliveryDetailViewSchema>;
+
+export async function fetchIntegrationCatalogAndHealth(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<CatalogAndHealthResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/integrations/catalog", {
+    accessToken,
+    organizationId,
+    schema: CatalogAndHealthResponseSchema,
+  });
+  return res.data;
+}
+
+export async function listIntegrations(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<IntegrationView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/integrations", {
+    accessToken,
+    organizationId,
+    schema: z.array(IntegrationViewSchema),
+  });
+  return res.data;
+}
+
+export async function createIntegration(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  input: {
+    name: string;
+    connectorType: IntegrationConnectorType;
+    endpointUrl: string;
+    subscribedEvents: string[];
+    authHeaderName?: string;
+    authToken?: string;
+    config?: Record<string, string>;
+  },
+): Promise<CreatedIntegrationView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/integrations", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: input,
+    schema: CreatedIntegrationViewSchema,
+  });
+  return res.data;
+}
+
+export async function pauseIntegration(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  integrationId: string,
+): Promise<IntegrationView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/${integrationId}/pause`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: IntegrationViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function resumeIntegration(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  integrationId: string,
+): Promise<IntegrationView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/${integrationId}/resume`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: IntegrationViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function rotateIntegrationSecret(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  integrationId: string,
+): Promise<CreatedIntegrationView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/${integrationId}/rotate-secret`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: CreatedIntegrationViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function testIntegration(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  integrationId: string,
+): Promise<TestIntegrationResult> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/${integrationId}/test`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: TestIntegrationResultSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function disconnectIntegration(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  integrationId: string,
+): Promise<void> {
+  await apiRequest<void>(apiBaseUrl, `/api/v1/integrations/${integrationId}`, {
+    method: "DELETE",
+    accessToken,
+    organizationId,
+  });
+}
+
+export async function listWebhookDeliveries(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  filters: {
+    integrationId?: string;
+    status?: WebhookDeliveryStatus;
+    eventType?: string;
+    page?: number;
+    size?: number;
+  } = {},
+): Promise<DeliveryPageResponse> {
+  const params = new URLSearchParams();
+  if (filters.integrationId) params.set("integrationId", filters.integrationId);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.eventType) params.set("eventType", filters.eventType);
+  if (filters.page !== undefined) params.set("page", String(filters.page));
+  if (filters.size !== undefined) params.set("size", String(filters.size));
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/deliveries${qs}`,
+    {
+      accessToken,
+      organizationId,
+      schema: DeliveryPageResponseSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function getWebhookDeliveryDetail(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  deliveryId: string,
+): Promise<DeliveryDetailView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/deliveries/${deliveryId}`,
+    {
+      accessToken,
+      organizationId,
+      schema: DeliveryDetailViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function replayWebhookDelivery(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  deliveryId: string,
+): Promise<WebhookDeliveryView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/integrations/deliveries/${deliveryId}/replay`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: WebhookDeliveryViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function processPendingWebhookDeliveries(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<void> {
+  await apiRequest<void>(
+    apiBaseUrl,
+    "/api/v1/integrations/deliveries/process-pending",
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+    },
+  );
+}
+
+// ---------- Phase 9: Subscriptions, Razorpay/Mock Checkouts, Payments & GST Invoices ----------
+
+export const BillingCycleEnum = z.enum(["MONTHLY", "ANNUAL"]);
+export type BillingCycle = z.infer<typeof BillingCycleEnum>;
+
+export const SubscriptionStatusEnum = z.enum([
+  "TRIALING",
+  "ACTIVE",
+  "PAST_DUE",
+  "CANCELLED",
+  "EXPIRED",
+]);
+export type SubscriptionStatus = z.infer<typeof SubscriptionStatusEnum>;
+
+export const CheckoutTypeEnum = z.enum([
+  "PLAN_CHANGE",
+  "ADDON_PURCHASE",
+  "SEAT_ADDON",
+]);
+export type CheckoutType = z.infer<typeof CheckoutTypeEnum>;
+
+export const CheckoutSessionStatusEnum = z.enum([
+  "CREATED",
+  "PAID",
+  "FAILED",
+  "EXPIRED",
+]);
+export type CheckoutSessionStatus = z.infer<typeof CheckoutSessionStatusEnum>;
+
+export const PaymentStatusEnum = z.enum([
+  "CREATED",
+  "PENDING",
+  "PAID",
+  "FAILED",
+  "REFUNDED",
+  "PARTIALLY_REFUNDED",
+]);
+export type PaymentStatus = z.infer<typeof PaymentStatusEnum>;
+
+export const InvoiceStatusEnum = z.enum(["ISSUED", "PAID", "VOID", "REFUNDED"]);
+export type InvoiceStatus = z.infer<typeof InvoiceStatusEnum>;
+
+export const SubscriptionViewSchema = z.object({
+  id: z.string(),
+  planCode: z.string(),
+  billingCycle: BillingCycleEnum,
+  status: SubscriptionStatusEnum,
+  seatLimit: z.number(),
+  usedSeats: z.number(),
+  baseStorageBytes: z.number(),
+  addonStorageBytes: z.number(),
+  totalStorageBytes: z.number(),
+  usedStorageBytes: z.number(),
+  baseTranscriptionMinutes: z.number(),
+  addonTranscriptionMinutes: z.number(),
+  totalTranscriptionMinutes: z.number(),
+  usedTranscriptionMinutes: z.number(),
+  currentPeriodStart: z.string(),
+  currentPeriodEnd: z.string(),
+  graceUntil: z.string().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  cancelledAt: z.string().nullable(),
+});
+export type SubscriptionView = z.infer<typeof SubscriptionViewSchema>;
+
+export const PlanViewSchema = z.object({
+  code: z.string(),
+  displayName: z.string(),
+  description: z.string(),
+  monthlyPricePerSeatPaise: z.number(),
+  annualPricePerSeatPaise: z.number(),
+  currency: z.string(),
+  includedSeats: z.number(),
+  includedStorageBytes: z.number(),
+  includedTranscriptionMinutes: z.number(),
+  currentPlan: z.boolean(),
+  selectable: z.boolean(),
+});
+export type PlanView = z.infer<typeof PlanViewSchema>;
+
+export const AddonViewSchema = z.object({
+  code: z.string(),
+  displayName: z.string(),
+  description: z.string(),
+  addonType: z.string(),
+  monthlyPricePaise: z.number(),
+  currency: z.string(),
+  storageDeltaBytes: z.number(),
+  transcriptionMinutesDelta: z.number(),
+});
+export type AddonView = z.infer<typeof AddonViewSchema>;
+
+export const BillingOverviewResponseSchema = z.object({
+  subscription: SubscriptionViewSchema,
+  availablePlans: z.array(PlanViewSchema),
+  availableAddons: z.array(AddonViewSchema),
+  activeProvider: z.string(),
+  sellerLegalName: z.string(),
+  sellerGstin: z.string(),
+  sellerState: z.string(),
+});
+export type BillingOverviewResponse = z.infer<
+  typeof BillingOverviewResponseSchema
+>;
+
+export const CheckoutSessionViewSchema = z.object({
+  id: z.string(),
+  checkoutType: CheckoutTypeEnum,
+  targetPlanCode: z.string().nullable(),
+  targetBillingCycle: BillingCycleEnum.nullable(),
+  targetSeatCount: z.number().nullable(),
+  addonCode: z.string().nullable(),
+  addonQuantity: z.number(),
+  subtotalPaise: z.number(),
+  cgstPaise: z.number(),
+  sgstPaise: z.number(),
+  igstPaise: z.number(),
+  taxTotalPaise: z.number(),
+  totalPaise: z.number(),
+  currency: z.string(),
+  provider: z.string(),
+  providerOrderId: z.string(),
+  providerKeyId: z.string(),
+  checkoutMode: z.string(),
+  status: CheckoutSessionStatusEnum,
+  expiresAt: z.string(),
+});
+export type CheckoutSessionView = z.infer<typeof CheckoutSessionViewSchema>;
+
+export const PaymentTransactionViewSchema = z.object({
+  id: z.string(),
+  checkoutSessionId: z.string().nullable(),
+  provider: z.string(),
+  providerPaymentId: z.string(),
+  providerOrderId: z.string().nullable(),
+  amountPaise: z.number(),
+  refundedPaise: z.number(),
+  currency: z.string(),
+  paymentMethod: z.string().nullable(),
+  status: PaymentStatusEnum,
+  failureCode: z.string().nullable(),
+  failureReason: z.string().nullable(),
+  paidAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type PaymentTransactionView = z.infer<
+  typeof PaymentTransactionViewSchema
+>;
+
+export const InvoiceViewSchema = z.object({
+  id: z.string(),
+  paymentTransactionId: z.string().nullable(),
+  invoiceNumber: z.string(),
+  status: InvoiceStatusEnum,
+  sellerLegalName: z.string(),
+  sellerGstin: z.string(),
+  sellerState: z.string(),
+  buyerName: z.string(),
+  buyerGstin: z.string().nullable(),
+  buyerState: z.string().nullable(),
+  lineDescription: z.string(),
+  sacCode: z.string(),
+  currency: z.string(),
+  subtotalPaise: z.number(),
+  cgstRateBps: z.number(),
+  cgstPaise: z.number(),
+  sgstRateBps: z.number(),
+  sgstPaise: z.number(),
+  igstRateBps: z.number(),
+  igstPaise: z.number(),
+  taxTotalPaise: z.number(),
+  totalPaise: z.number(),
+  paymentMethod: z.string().nullable(),
+  issuedAt: z.string(),
+});
+export type InvoiceView = z.infer<typeof InvoiceViewSchema>;
+
+export const InvoiceDownloadUrlViewSchema = z.object({
+  downloadUrl: z.string(),
+  filename: z.string(),
+  expiresAt: z.string(),
+});
+export type InvoiceDownloadUrlView = z.infer<
+  typeof InvoiceDownloadUrlViewSchema
+>;
+
+export async function fetchBillingOverview(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<BillingOverviewResponse> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/billing/subscription", {
+    accessToken,
+    organizationId,
+    schema: BillingOverviewResponseSchema,
+  });
+  return res.data;
+}
+
+export async function createBillingCheckout(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  input: {
+    checkoutType: CheckoutType;
+    planCode?: string;
+    billingCycle?: BillingCycle;
+    seatCount?: number;
+    addonCode?: string;
+    quantity?: number;
+  },
+): Promise<CheckoutSessionView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/billing/checkout", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: input,
+    schema: CheckoutSessionViewSchema,
+  });
+  return res.data;
+}
+
+export async function cancelBillingSubscription(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  reason?: string,
+): Promise<SubscriptionView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    "/api/v1/billing/subscription/cancel",
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: reason ? { reason } : {},
+      schema: SubscriptionViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function listBillingPayments(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<PaymentTransactionView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/billing/payments", {
+    accessToken,
+    organizationId,
+    schema: z.array(PaymentTransactionViewSchema),
+  });
+  return res.data;
+}
+
+export async function listBillingInvoices(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<InvoiceView[]> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/billing/invoices", {
+    accessToken,
+    organizationId,
+    schema: z.array(InvoiceViewSchema),
+  });
+  return res.data;
+}
+
+export async function downloadInvoicePdfBlob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  invoiceId: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const urlRes = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/billing/invoices/${invoiceId}/download-url`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: InvoiceDownloadUrlViewSchema,
+    },
+  );
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const response = await fetch(`${normalizedBase}${urlRes.data.downloadUrl}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "X-Organization-Id": organizationId,
+      "X-Correlation-Id": correlationId,
+    },
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new ApiClientError(
+      "Unable to download GST invoice PDF",
+      "INVOICE_DOWNLOAD_FAILED",
+      response.status,
+      correlationId,
+    );
+  }
+  return { blob: await response.blob(), filename: urlRes.data.filename };
+}
+
 export async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", buffer);
   return Array.from(new Uint8Array(digest))

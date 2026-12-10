@@ -5,27 +5,43 @@ import {
   addExcludedNumber,
   apiRequest,
   applyAiFollowUpSuggestion,
+  cancelBillingSubscription,
   closeOpportunity,
   completeRecordingUpload,
+  createBillingCheckout,
   createContact,
   createFollowUp,
+  createIntegration,
   createPairingToken,
   createRecordingUploadSession,
+  disconnectIntegration,
+  downloadInvoicePdfBlob,
   exportCallLogsCsvBlob,
   fetchAiInsightsForRecording,
+  fetchBillingOverview,
   fetchCallEvents,
+  fetchIntegrationCatalogAndHealth,
   fetchSummaryReport,
   fetchSystemHealth,
   fetchTranscriptForRecording,
   flagAiInsightInaccuracy,
   generateAiInsights,
+  listBillingInvoices,
+  listBillingPayments,
+  listIntegrations,
   listRecordings,
+  listWebhookDeliveries,
   mergeContacts,
+  pauseIntegration,
   refreshSession,
   reopenOpportunity,
+  replayWebhookDelivery,
   requestReportExport,
+  resumeIntegration,
   revokeDevice,
+  rotateIntegrationSecret,
   startTranscriptionJob,
+  testIntegration,
   uploadRecordingBytes,
 } from "../api-client";
 
@@ -927,5 +943,331 @@ describe("api-client", () => {
     });
     expect(createdFollowUp.title).toBe("Send enterprise pricing sheet");
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("supports Phase 8 integrations catalog, webhook lifecycle, secret rotation, and delivery replay", async () => {
+    const sampleIntegration = {
+      id: "int-1",
+      name: "Zoho Flow",
+      connectorType: "ZOHO_CRM_FLOW",
+      status: "ACTIVE",
+      endpointUrl: "https://hooks.zoho.example.com/flow/1",
+      subscribedEvents: ["call.created", "followup.created"],
+      signingSecretMasked: "••••abcd",
+      authHeaderName: "X-Zoho-Flow-Key",
+      authTokenMasked: "••••9876",
+      config: { module: "Leads" },
+      lastTestedAt: null,
+      lastTestStatus: null,
+      lastTestMessage: null,
+      lastDeliveryAt: null,
+      lastDeliveryStatus: null,
+      createdAt: "2026-12-10T10:00:00Z",
+      updatedAt: "2026-12-10T10:00:00Z",
+    };
+
+    const sampleDelivery = {
+      id: "del-1",
+      integrationId: "int-1",
+      integrationName: "Zoho Flow",
+      connectorType: "ZOHO_CRM_FLOW",
+      webhookEventId: "evt-1",
+      eventType: "call.created",
+      status: "FAILED",
+      attemptCount: 1,
+      maxAttempts: 5,
+      nextAttemptAt: "2026-12-10T10:05:00Z",
+      lastAttemptAt: "2026-12-10T10:01:00Z",
+      lastHttpStatus: 422,
+      lastLatencyMs: 18,
+      responseCategory: "HTTP_4XX",
+      safeErrorMessage: "Rejected HTTP 422",
+      replayedFromDeliveryId: null,
+      replayCount: 0,
+      deliveredAt: null,
+      createdAt: "2026-12-10T10:01:00Z",
+      updatedAt: "2026-12-10T10:01:00Z",
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            health: {
+              activeConnections: 1,
+              pausedConnections: 0,
+              deliveredLast24h: 10,
+              failedLast24h: 1,
+              inQueueCount: 0,
+            },
+            catalog: [],
+            supportedEvents: [],
+            schemaVersion: "2026-12-01",
+            verificationGuideMarkdown: "Verify signature",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ integration: sampleIntegration, signingSecret: "whsec_secret_1" }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([sampleIntegration]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            integration: sampleIntegration,
+            success: true,
+            httpStatus: 200,
+            latencyMs: 15,
+            responseCategory: "DELIVERED",
+            safeDiagnostic: "Delivered HTTP 200",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ integration: sampleIntegration, signingSecret: "whsec_rotated_2" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...sampleIntegration, status: "PAUSED" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(sampleIntegration), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ items: [sampleDelivery], page: 0, size: 20, totalElements: 1, totalPages: 1 }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ...sampleDelivery,
+            id: "del-2",
+            status: "QUEUED",
+            replayedFromDeliveryId: "del-1",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const cat = await fetchIntegrationCatalogAndHealth("http://localhost:8080", "jwt", "org-1");
+    expect(cat.health.deliveredLast24h).toBe(10);
+
+    const created = await createIntegration("http://localhost:8080", "jwt", "org-1", {
+      name: "Zoho Flow",
+      connectorType: "ZOHO_CRM_FLOW",
+      endpointUrl: "https://hooks.zoho.example.com/flow/1",
+      subscribedEvents: ["call.created", "followup.created"],
+    });
+    expect(created.signingSecret).toBe("whsec_secret_1");
+
+    expect(await listIntegrations("http://localhost:8080", "jwt", "org-1")).toHaveLength(1);
+    expect((await testIntegration("http://localhost:8080", "jwt", "org-1", "int-1")).success).toBe(true);
+    expect((await rotateIntegrationSecret("http://localhost:8080", "jwt", "org-1", "int-1")).signingSecret).toBe(
+      "whsec_rotated_2",
+    );
+    expect((await pauseIntegration("http://localhost:8080", "jwt", "org-1", "int-1")).status).toBe("PAUSED");
+    expect((await resumeIntegration("http://localhost:8080", "jwt", "org-1", "int-1")).status).toBe("ACTIVE");
+    expect(
+      (await listWebhookDeliveries("http://localhost:8080", "jwt", "org-1", { status: "FAILED" })).items,
+    ).toHaveLength(1);
+    expect((await replayWebhookDelivery("http://localhost:8080", "jwt", "org-1", "del-1")).replayedFromDeliveryId).toBe(
+      "del-1",
+    );
+    await disconnectIntegration("http://localhost:8080", "jwt", "org-1", "int-1");
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+  });
+
+  it("supports Phase 9 billing overview, checkout creation, invoices, PDF download, and cancellation", async () => {
+    const sampleSub = {
+      id: "sub-1",
+      planCode: "STARTER",
+      billingCycle: "MONTHLY",
+      status: "ACTIVE",
+      seatLimit: 3,
+      usedSeats: 2,
+      baseStorageBytes: 5368709120,
+      addonStorageBytes: 0,
+      totalStorageBytes: 5368709120,
+      usedStorageBytes: 128,
+      baseTranscriptionMinutes: 300,
+      addonTranscriptionMinutes: 0,
+      totalTranscriptionMinutes: 300,
+      usedTranscriptionMinutes: 4,
+      currentPeriodStart: "2026-12-01T00:00:00Z",
+      currentPeriodEnd: "2026-12-31T00:00:00Z",
+      graceUntil: null,
+      cancelAtPeriodEnd: false,
+      cancelledAt: null,
+    };
+    const sampleInvoice = {
+      id: "inv-1",
+      paymentTransactionId: "tx-1",
+      invoiceNumber: "INV-202612-000001",
+      status: "PAID",
+      sellerLegalName: "Shraviq CallOS Technologies Pvt. Ltd.",
+      sellerGstin: "27AABCS1429B1ZS",
+      sellerState: "Maharashtra",
+      buyerName: "Acme Corp",
+      buyerGstin: null,
+      buyerState: "Maharashtra",
+      lineDescription: "CallOS STARTER Plan",
+      sacCode: "998314",
+      currency: "INR",
+      subtotalPaise: 99800,
+      cgstRateBps: 900,
+      cgstPaise: 8982,
+      sgstRateBps: 900,
+      sgstPaise: 8982,
+      igstRateBps: 0,
+      igstPaise: 0,
+      taxTotalPaise: 17964,
+      totalPaise: 117764,
+      paymentMethod: "UPI",
+      issuedAt: "2026-12-10T10:00:00Z",
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            subscription: sampleSub,
+            availablePlans: [],
+            availableAddons: [],
+            activeProvider: "mock",
+            sellerLegalName: "Shraviq CallOS Technologies Pvt. Ltd.",
+            sellerGstin: "27AABCS1429B1ZS",
+            sellerState: "Maharashtra",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "chk-1",
+            checkoutType: "PLAN_CHANGE",
+            targetPlanCode: "GROWTH",
+            targetBillingCycle: "MONTHLY",
+            targetSeatCount: 3,
+            addonCode: null,
+            addonQuantity: 1,
+            subtotalPaise: 299700,
+            cgstPaise: 26973,
+            sgstPaise: 26973,
+            igstPaise: 0,
+            taxTotalPaise: 53946,
+            totalPaise: 353646,
+            currency: "INR",
+            provider: "mock",
+            providerOrderId: "order_mock_1",
+            providerKeyId: "rzp_test_mock_key",
+            checkoutMode: "MOCK_SANDBOX",
+            status: "CREATED",
+            expiresAt: "2026-12-10T11:00:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: "tx-1",
+              checkoutSessionId: "chk-1",
+              provider: "mock",
+              providerPaymentId: "pay_mock_1",
+              providerOrderId: "order_mock_1",
+              amountPaise: 353646,
+              refundedPaise: 0,
+              currency: "INR",
+              paymentMethod: "UPI",
+              status: "PAID",
+              failureCode: null,
+              failureReason: null,
+              paidAt: "2026-12-10T10:05:00Z",
+              createdAt: "2026-12-10T10:05:00Z",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([sampleInvoice]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            downloadUrl: "/api/v1/billing/invoices/inv-1/download?token=tok1",
+            filename: "INV-202612-000001.pdf",
+            expiresAt: "2026-12-10T10:15:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([37, 80, 68, 70]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": 'inline; filename="INV-202612-000001.pdf"',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...sampleSub, cancelAtPeriodEnd: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const ov = await fetchBillingOverview("http://localhost:8080", "jwt", "org-1");
+    expect(ov.subscription.planCode).toBe("STARTER");
+
+    const chk = await createBillingCheckout("http://localhost:8080", "jwt", "org-1", {
+      checkoutType: "PLAN_CHANGE",
+      planCode: "GROWTH",
+      billingCycle: "MONTHLY",
+      seatCount: 3,
+    });
+    expect(chk.totalPaise).toBe(353646);
+
+    const payments = await listBillingPayments("http://localhost:8080", "jwt", "org-1");
+    expect(payments[0]?.status).toBe("PAID");
+
+    const invoices = await listBillingInvoices("http://localhost:8080", "jwt", "org-1");
+    expect(invoices[0]?.invoiceNumber).toBe("INV-202612-000001");
+
+    const pdf = await downloadInvoicePdfBlob("http://localhost:8080", "jwt", "org-1", "inv-1");
+    expect(pdf.filename).toBe("INV-202612-000001.pdf");
+
+    const cancelled = await cancelBillingSubscription("http://localhost:8080", "jwt", "org-1", "Done");
+    expect(cancelled.cancelAtPeriodEnd).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 });

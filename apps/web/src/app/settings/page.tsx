@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import {
@@ -598,9 +599,36 @@ export default function SettingsPage() {
         )}
 
         {tab === "subscription" && (
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
-            Subscription plans, payment history, and GST invoices are scheduled for{" "}
-            <strong>Phase 9</strong> per the approved MVP roadmap.
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-700 shadow-sm">
+            <h2 className="text-base font-semibold text-slate-900">
+              Subscription, Payments &amp; GST Invoices
+            </h2>
+            {hasCapability("billing.manage") ? (
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  href="/billing/subscription"
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Open Plan &amp; Quotas
+                </Link>
+                <Link
+                  href="/billing/invoices"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  View GST Invoices
+                </Link>
+                <Link
+                  href="/billing/payments"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  Payment History
+                </Link>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                Only Owners and Finance / Billing users can access billing and invoice records.
+              </p>
+            )}
           </div>
         )}
 

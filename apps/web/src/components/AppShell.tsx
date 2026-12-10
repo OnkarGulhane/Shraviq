@@ -10,10 +10,12 @@ import {
   CalendarClock,
   ClipboardList,
   Contact,
+  CreditCard,
   LayoutDashboard,
   LogOut,
   Mic,
   PhoneCall,
+  Plug,
   PlusCircle,
   Settings,
   Smartphone,
@@ -195,6 +197,18 @@ export function AppShell({
       icon: Mic,
       visible:
         hasCapability("recordings.read") || hasCapability("transcripts.read"),
+    },
+    {
+      href: "/integrations",
+      label: "Integrations",
+      icon: Plug,
+      visible: hasCapability("integrations.manage"),
+    },
+    {
+      href: "/billing/subscription",
+      label: "Billing",
+      icon: CreditCard,
+      visible: hasCapability("billing.manage"),
     },
     {
       href: "/org/employees",

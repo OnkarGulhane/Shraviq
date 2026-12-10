@@ -81,6 +81,20 @@ export default function DashboardPage() {
                   </Link>
                 </li>
               )}
+              {hasCapability("integrations.manage") && (
+                <li>
+                  <Link href="/integrations" className="text-slate-700 underline hover:text-slate-900">
+                    Configure Webhooks &amp; CRM Integrations
+                  </Link>
+                </li>
+              )}
+              {hasCapability("billing.manage") && (
+                <li>
+                  <Link href="/billing/subscription" className="text-slate-700 underline hover:text-slate-900">
+                    Manage Subscription, GST Invoices &amp; Payments
+                  </Link>
+                </li>
+              )}
               {(hasCapability("devices.manage") || hasCapability("calls.read.own")) && (
                 <li>
                   <Link href="/org/devices" className="text-slate-700 underline hover:text-slate-900">
