@@ -3241,6 +3241,140 @@ export async function downloadInvoicePdfBlob(
   return { blob: await response.blob(), filename: urlRes.data.filename };
 }
 
+export const PoolStatsViewSchema = z.object({
+  provider: z.string(),
+  activeConnections: z.number(),
+  idleConnections: z.number(),
+  totalConnections: z.number(),
+  maxPoolSize: z.number(),
+});
+
+export const SlaTargetsViewSchema = z.object({
+  availabilityTargetPercent: z.string(),
+  rpoHours: z.number(),
+  rtoHours: z.number(),
+  targetApiP95Ms: z.number(),
+  targetReportP95Ms: z.number(),
+});
+
+export const QueueStatsViewSchema = z.object({
+  queuedExports: z.number(),
+  queuedTranscriptions: z.number(),
+  pendingWebhookDeliveries: z.number(),
+  deadLetterWebhookDeliveries: z.number(),
+  legalHoldRecordings: z.number(),
+});
+
+export const RetentionPolicyViewSchema = z.object({
+  callRetentionDays: z.number(),
+  recordingRetentionDays: z.number(),
+  exportRetentionDays: z.number(),
+  webhookRetentionDays: z.number(),
+  auditRetentionDays: z.number(),
+  invoiceRetentionDays: z.number(),
+  invoicesStatutoryLocked: z.boolean(),
+});
+
+export const RetentionRunViewSchema = z.object({
+  id: z.string(),
+  triggerMode: z.string(),
+  purgedRecordings: z.number(),
+  purgedTranscripts: z.number(),
+  purgedInsights: z.number(),
+  purgedExports: z.number(),
+  purgedWebhookDeliveries: z.number(),
+  purgedWebhookEvents: z.number(),
+  skippedLegalHoldRecordings: z.number(),
+  durationMs: z.number(),
+  executedAt: z.string(),
+});
+
+export const OpsDiagnosticsViewSchema = z.object({
+  serviceStatus: z.string(),
+  databaseHealthy: z.boolean(),
+  databaseLatencyMs: z.number(),
+  storageProvider: z.string(),
+  rateLimitProvider: z.string(),
+  poolStats: PoolStatsViewSchema,
+  slaTargets: SlaTargetsViewSchema,
+  queueStats: QueueStatsViewSchema,
+  retentionPolicy: RetentionPolicyViewSchema,
+  recentPurgeRuns: z.array(RetentionRunViewSchema),
+  capturedAtUtc: z.string(),
+});
+
+export const RetentionSweepResultSchema = z.object({
+  runId: z.string(),
+  organizationId: z.string(),
+  triggerMode: z.string(),
+  dryRun: z.boolean(),
+  purgedRecordings: z.number(),
+  purgedTranscripts: z.number(),
+  purgedInsights: z.number(),
+  purgedExports: z.number(),
+  purgedWebhookDeliveries: z.number(),
+  purgedWebhookEvents: z.number(),
+  skippedLegalHoldRecordings: z.number(),
+  invoicesPreservedUnderStatutoryHold: z.boolean(),
+  durationMs: z.number(),
+  executedAt: z.string(),
+});
+
+export type RetentionPolicyView = z.infer<typeof RetentionPolicyViewSchema>;
+export type OpsDiagnosticsView = z.infer<typeof OpsDiagnosticsViewSchema>;
+export type RetentionSweepResult = z.infer<typeof RetentionSweepResultSchema>;
+
+export async function fetchOpsDiagnostics(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<OpsDiagnosticsView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/ops/diagnostics", {
+    accessToken,
+    organizationId,
+    schema: OpsDiagnosticsViewSchema,
+  });
+  return res.data;
+}
+
+export async function updateRetentionPolicy(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: {
+    callRetentionDays: number;
+    recordingRetentionDays: number;
+    exportRetentionDays: number;
+    webhookRetentionDays: number;
+    auditRetentionDays: number;
+  },
+): Promise<RetentionPolicyView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/ops/retention-policy", {
+    method: "PUT",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: RetentionPolicyViewSchema,
+  });
+  return res.data;
+}
+
+export async function runRetentionSweep(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  dryRun: boolean,
+): Promise<RetentionSweepResult> {
+  const query = dryRun ? "?dryRun=true" : "?dryRun=false";
+  const res = await apiRequest(apiBaseUrl, `/api/v1/ops/retention/sweep${query}`, {
+    method: "POST",
+    accessToken,
+    organizationId,
+    schema: RetentionSweepResultSchema,
+  });
+  return res.data;
+}
+
 export async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", buffer);
   return Array.from(new Uint8Array(digest))

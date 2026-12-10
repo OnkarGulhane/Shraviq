@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { OpsRetentionPanel } from "@/components/OpsRetentionPanel";
 import {
   ApiClientError,
   type OrganizationView,
@@ -12,7 +13,12 @@ import {
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 
-type SettingsTab = "organization" | "password" | "subscription" | "notifications";
+type SettingsTab =
+  | "organization"
+  | "password"
+  | "subscription"
+  | "ops"
+  | "notifications";
 
 export default function SettingsPage() {
   const { apiBaseUrl, accessToken, user, applySession, hasCapability, reloadSession } =
@@ -175,6 +181,7 @@ export default function SettingsPage() {
               ["organization", "Organization"],
               ["password", "Change Password"],
               ["subscription", "Subscription & Invoices"],
+              ["ops", "Data Retention & Ops"],
               ["notifications", "Email Notifications"],
             ] as const
           ).map(([id, label]) => (
@@ -630,6 +637,15 @@ export default function SettingsPage() {
               </p>
             )}
           </div>
+        )}
+
+        {tab === "ops" && (
+          <OpsRetentionPanel
+            apiBaseUrl={apiBaseUrl}
+            accessToken={accessToken}
+            organizationId={orgId}
+            canManageSettings={canManageSettings}
+          />
         )}
 
         {tab === "notifications" && (

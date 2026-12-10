@@ -21,6 +21,7 @@ import {
   fetchBillingOverview,
   fetchCallEvents,
   fetchIntegrationCatalogAndHealth,
+  fetchOpsDiagnostics,
   fetchSummaryReport,
   fetchSystemHealth,
   fetchTranscriptForRecording,
@@ -40,8 +41,10 @@ import {
   resumeIntegration,
   revokeDevice,
   rotateIntegrationSecret,
+  runRetentionSweep,
   startTranscriptionJob,
   testIntegration,
+  updateRetentionPolicy,
   uploadRecordingBytes,
 } from "../api-client";
 
@@ -1269,5 +1272,100 @@ describe("api-client", () => {
     const cancelled = await cancelBillingSubscription("http://localhost:8080", "jwt", "org-1", "Done");
     expect(cancelled.cancelAtPeriodEnd).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it("validates Phase 10 operational diagnostics, retention policy, and purge sweep payloads", async () => {
+    const samplePolicy = {
+      callRetentionDays: 1095,
+      recordingRetentionDays: 180,
+      exportRetentionDays: 7,
+      webhookRetentionDays: 90,
+      auditRetentionDays: 365,
+      invoiceRetentionDays: 2920,
+      invoicesStatutoryLocked: true,
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            serviceStatus: "UP",
+            databaseHealthy: true,
+            databaseLatencyMs: 2,
+            storageProvider: "local",
+            rateLimitProvider: "jdbc",
+            poolStats: {
+              provider: "HikariCP",
+              activeConnections: 1,
+              idleConnections: 4,
+              totalConnections: 5,
+              maxPoolSize: 20,
+            },
+            slaTargets: {
+              availabilityTargetPercent: "99.5",
+              rpoHours: 24,
+              rtoHours: 4,
+              targetApiP95Ms: 500,
+              targetReportP95Ms: 2000,
+            },
+            queueStats: {
+              queuedExports: 0,
+              queuedTranscriptions: 0,
+              pendingWebhookDeliveries: 0,
+              deadLetterWebhookDeliveries: 0,
+              legalHoldRecordings: 1,
+            },
+            retentionPolicy: samplePolicy,
+            recentPurgeRuns: [],
+            capturedAtUtc: "2026-12-10T14:10:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...samplePolicy, recordingRetentionDays: 90 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            runId: "run-10",
+            organizationId: "org-1",
+            triggerMode: "DRY_RUN",
+            dryRun: true,
+            purgedRecordings: 1,
+            purgedTranscripts: 1,
+            purgedInsights: 0,
+            purgedExports: 0,
+            purgedWebhookDeliveries: 0,
+            purgedWebhookEvents: 0,
+            skippedLegalHoldRecordings: 1,
+            invoicesPreservedUnderStatutoryHold: true,
+            durationMs: 9,
+            executedAt: "2026-12-10T14:11:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const diag = await fetchOpsDiagnostics("http://localhost:8080", "jwt", "org-1");
+    expect(diag.slaTargets.availabilityTargetPercent).toBe("99.5");
+    expect(diag.rateLimitProvider).toBe("jdbc");
+
+    const updated = await updateRetentionPolicy("http://localhost:8080", "jwt", "org-1", {
+      callRetentionDays: 1095,
+      recordingRetentionDays: 90,
+      exportRetentionDays: 7,
+      webhookRetentionDays: 90,
+      auditRetentionDays: 365,
+    });
+    expect(updated.recordingRetentionDays).toBe(90);
+
+    const sweep = await runRetentionSweep("http://localhost:8080", "jwt", "org-1", true);
+    expect(sweep.dryRun).toBe(true);
+    expect(sweep.invoicesPreservedUnderStatutoryHold).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
