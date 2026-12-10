@@ -14,3 +14,10 @@ app:
     provider: ${STORAGE_PROVIDER:local}
   exports:
     scheduler-enabled: ${EXPORTS_SCHEDULER_ENABLED:true}
+  transcription:
+    provider: ${TRANSCRIPTION_PROVIDER:mock}
+    scheduler-enabled: ${TRANSCRIPTION_SCHEDULER_ENABLED:true}
+  ai:
+    provider: ${AI_INSIGHTS_PROVIDER:mock}
+    ai-service-base-url: ${AI_SERVICE_BASE_URL:http://localhost:8001}
+    internal-service-token: ${AI_INTERNAL_SERVICE_TOKEN:local-dev-ai-internal-token}

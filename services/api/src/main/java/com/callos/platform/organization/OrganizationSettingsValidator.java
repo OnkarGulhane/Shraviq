@@ -114,4 +114,29 @@ public class OrganizationSettingsValidator {
                     "Break duration must be non-negative and shorter than the working shift");
         }
     }
+
+    public String validateAndNormalizeConsentNotice(String notice) {
+        if (notice == null || notice.isBlank() || notice.trim().length() > 500) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_RECORDING_CONSENT_NOTICE",
+                    "Recording consent notice must be between 1 and 500 characters");
+        }
+        return notice.trim();
+    }
+
+    public void validateRecordingQuotaAndRetention(long quotaBytes, int retentionDays) {
+        if (quotaBytes < 1_048_576L || quotaBytes > 1_099_511_627_776L) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_RECORDING_QUOTA",
+                    "Recording storage quota must be between 1 MB and 1 TB");
+        }
+        if (retentionDays < 1 || retentionDays > 3650) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_RECORDING_RETENTION",
+                    "Recording retention days must be between 1 and 3650");
+        }
+    }
 }

@@ -75,3 +75,24 @@ app:
     access-key: ${STORAGE_ACCESS_KEY:}
     secret-key: ${STORAGE_SECRET_KEY:}
     path-style-access: ${STORAGE_PATH_STYLE_ACCESS:true}
+  recordings:
+    max-file-size-bytes: ${RECORDINGS_MAX_FILE_SIZE_BYTES:52428800}
+    upload-session-ttl-seconds: ${RECORDINGS_UPLOAD_TTL_SECONDS:900}
+    playback-url-ttl-seconds: ${RECORDINGS_PLAYBACK_TTL_SECONDS:300}
+  transcription:
+    provider: ${TRANSCRIPTION_PROVIDER:mock}
+    default-language: ${TRANSCRIPTION_DEFAULT_LANGUAGE:en}
+    deepgram-api-key: ${DEEPGRAM_API_KEY:}
+    deepgram-base-url: ${DEEPGRAM_BASE_URL:https://api.deepgram.com/v1}
+    deepgram-model: ${DEEPGRAM_MODEL:nova-2}
+    openai-api-key: ${OPENAI_API_KEY:}
+    openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    openai-model: ${OPENAI_STT_MODEL:whisper-1}
+    max-retry-attempts: ${TRANSCRIPTION_MAX_RETRIES:3}
+  ai:
+    provider: ${AI_INSIGHTS_PROVIDER:mock}
+    ai-service-base-url: ${AI_SERVICE_BASE_URL:http://localhost:8001}
+    internal-service-token: ${AI_INTERNAL_SERVICE_TOKEN:local-dev-ai-internal-token}
+    openai-api-key: ${OPENAI_API_KEY:}
+    openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    openai-model: ${OPENAI_LLM_MODEL:gpt-4o-mini}

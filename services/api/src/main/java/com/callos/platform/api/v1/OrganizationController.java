@@ -63,7 +63,11 @@ public class OrganizationController {
                         request.workingStartTime(),
                         request.workingEndTime(),
                         request.breakDurationMinutes(),
-                        request.phoneMaskingEnabled()),
+                        request.phoneMaskingEnabled(),
+                        request.recordingEnabled(),
+                        request.recordingConsentNotice(),
+                        request.recordingStorageQuotaBytes(),
+                        request.recordingRetentionDays()),
                 ClientRequestMetadata.extractIp(httpRequest));
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -102,7 +106,11 @@ public class OrganizationController {
                         request.workingStartTime(),
                         request.workingEndTime(),
                         request.breakDurationMinutes(),
-                        request.phoneMaskingEnabled()),
+                        request.phoneMaskingEnabled(),
+                        request.recordingEnabled(),
+                        request.recordingConsentNotice(),
+                        request.recordingStorageQuotaBytes(),
+                        request.recordingRetentionDays()),
                 ClientRequestMetadata.extractIp(httpRequest));
     }
 
@@ -123,7 +131,11 @@ public class OrganizationController {
             LocalTime workingStartTime,
             LocalTime workingEndTime,
             Integer breakDurationMinutes,
-            Boolean phoneMaskingEnabled) {}
+            Boolean phoneMaskingEnabled,
+            Boolean recordingEnabled,
+            @Size(max = 500) String recordingConsentNotice,
+            Long recordingStorageQuotaBytes,
+            Integer recordingRetentionDays) {}
 
     public record UpdateOrganizationRequest(
             @Size(max = 32) String organizationCode,
@@ -143,5 +155,9 @@ public class OrganizationController {
             LocalTime workingStartTime,
             LocalTime workingEndTime,
             Integer breakDurationMinutes,
-            Boolean phoneMaskingEnabled) {}
+            Boolean phoneMaskingEnabled,
+            Boolean recordingEnabled,
+            @Size(max = 500) String recordingConsentNotice,
+            Long recordingStorageQuotaBytes,
+            Integer recordingRetentionDays) {}
 }

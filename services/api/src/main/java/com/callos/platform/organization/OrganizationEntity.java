@@ -69,6 +69,18 @@ public class OrganizationEntity {
     @Column(name = "phone_masking_enabled", nullable = false)
     private boolean phoneMaskingEnabled;
 
+    @Column(name = "recording_enabled", nullable = false)
+    private boolean recordingEnabled;
+
+    @Column(name = "recording_consent_notice", nullable = false, length = 500)
+    private String recordingConsentNotice;
+
+    @Column(name = "recording_storage_quota_bytes", nullable = false)
+    private long recordingStorageQuotaBytes;
+
+    @Column(name = "recording_retention_days", nullable = false)
+    private int recordingRetentionDays;
+
     @Column(name = "status", nullable = false, length = 32)
     private String status;
 
@@ -104,6 +116,11 @@ public class OrganizationEntity {
         this.workingEndTime = workingEndTime;
         this.breakDurationMinutes = breakDurationMinutes;
         this.phoneMaskingEnabled = phoneMaskingEnabled;
+        this.recordingEnabled = true;
+        this.recordingConsentNotice =
+                "By uploading or attaching call audio, you confirm required participant notice and consent under organization policy.";
+        this.recordingStorageQuotaBytes = 1073741824L;
+        this.recordingRetentionDays = 180;
         this.status = status;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
@@ -251,6 +268,38 @@ public class OrganizationEntity {
 
     public void setPhoneMaskingEnabled(boolean phoneMaskingEnabled) {
         this.phoneMaskingEnabled = phoneMaskingEnabled;
+    }
+
+    public boolean isRecordingEnabled() {
+        return recordingEnabled;
+    }
+
+    public void setRecordingEnabled(boolean recordingEnabled) {
+        this.recordingEnabled = recordingEnabled;
+    }
+
+    public String getRecordingConsentNotice() {
+        return recordingConsentNotice;
+    }
+
+    public void setRecordingConsentNotice(String recordingConsentNotice) {
+        this.recordingConsentNotice = recordingConsentNotice;
+    }
+
+    public long getRecordingStorageQuotaBytes() {
+        return recordingStorageQuotaBytes;
+    }
+
+    public void setRecordingStorageQuotaBytes(long recordingStorageQuotaBytes) {
+        this.recordingStorageQuotaBytes = recordingStorageQuotaBytes;
+    }
+
+    public int getRecordingRetentionDays() {
+        return recordingRetentionDays;
+    }
+
+    public void setRecordingRetentionDays(int recordingRetentionDays) {
+        this.recordingRetentionDays = recordingRetentionDays;
     }
 
     public String getStatus() {

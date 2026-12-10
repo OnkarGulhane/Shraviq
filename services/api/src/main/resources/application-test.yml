@@ -32,3 +32,8 @@ app:
     provider: local
   exports:
     scheduler-enabled: false
+  transcription:
+    provider: mock
+    scheduler-enabled: false
+  ai:
+    provider: mock

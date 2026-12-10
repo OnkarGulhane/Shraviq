@@ -238,6 +238,10 @@ public class CallEventEntity {
         return recordingAvailable;
     }
 
+    public void setRecordingAvailable(boolean recordingAvailable) {
+        this.recordingAvailable = recordingAvailable;
+    }
+
     public Instant getIngestedAt() {
         return ingestedAt;
     }

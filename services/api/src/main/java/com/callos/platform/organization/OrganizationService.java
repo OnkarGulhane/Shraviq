@@ -83,6 +83,24 @@ public class OrganizationService {
         org.setState(trimToNull(cmd.state()));
         org.setCountry(trimToNull(cmd.country()));
         org.setPostalCode(postalCode);
+        if (cmd.recordingEnabled() != null) {
+            org.setRecordingEnabled(cmd.recordingEnabled());
+        }
+        if (cmd.recordingConsentNotice() != null) {
+            org.setRecordingConsentNotice(
+                    validator.validateAndNormalizeConsentNotice(cmd.recordingConsentNotice()));
+        }
+        if (cmd.recordingStorageQuotaBytes() != null || cmd.recordingRetentionDays() != null) {
+            long q = cmd.recordingStorageQuotaBytes() != null
+                    ? cmd.recordingStorageQuotaBytes()
+                    : org.getRecordingStorageQuotaBytes();
+            int r = cmd.recordingRetentionDays() != null
+                    ? cmd.recordingRetentionDays()
+                    : org.getRecordingRetentionDays();
+            validator.validateRecordingQuotaAndRetention(q, r);
+            org.setRecordingStorageQuotaBytes(q);
+            org.setRecordingRetentionDays(r);
+        }
         organizationRepository.save(org);
 
         MembershipEntity ownerMembership = new MembershipEntity(
@@ -219,6 +237,30 @@ public class OrganizationService {
             updatedFields.add("phoneMaskingEnabled");
         }
 
+        if (cmd.recordingEnabled() != null) {
+            org.setRecordingEnabled(cmd.recordingEnabled());
+            updatedFields.add("recordingEnabled");
+        }
+
+        if (cmd.recordingConsentNotice() != null) {
+            org.setRecordingConsentNotice(
+                    validator.validateAndNormalizeConsentNotice(cmd.recordingConsentNotice()));
+            updatedFields.add("recordingConsentNotice");
+        }
+
+        long nextQuota = cmd.recordingStorageQuotaBytes() != null
+                ? cmd.recordingStorageQuotaBytes()
+                : org.getRecordingStorageQuotaBytes();
+        int nextRetention = cmd.recordingRetentionDays() != null
+                ? cmd.recordingRetentionDays()
+                : org.getRecordingRetentionDays();
+        if (cmd.recordingStorageQuotaBytes() != null || cmd.recordingRetentionDays() != null) {
+            validator.validateRecordingQuotaAndRetention(nextQuota, nextRetention);
+            org.setRecordingStorageQuotaBytes(nextQuota);
+            org.setRecordingRetentionDays(nextRetention);
+            updatedFields.add("recordingPolicy");
+        }
+
         org.setUpdatedAt(Instant.now());
         organizationRepository.save(org);
 
@@ -278,6 +320,10 @@ public class OrganizationService {
                 org.getWorkingEndTime(),
                 org.getBreakDurationMinutes(),
                 org.isPhoneMaskingEnabled(),
+                org.isRecordingEnabled(),
+                org.getRecordingConsentNotice(),
+                org.getRecordingStorageQuotaBytes(),
+                org.getRecordingRetentionDays(),
                 org.getStatus(),
                 org.getCreatedAt(),
                 org.getUpdatedAt());
@@ -300,7 +346,11 @@ public class OrganizationService {
             LocalTime workingStartTime,
             LocalTime workingEndTime,
             Integer breakDurationMinutes,
-            Boolean phoneMaskingEnabled) {}
+            Boolean phoneMaskingEnabled,
+            Boolean recordingEnabled,
+            String recordingConsentNotice,
+            Long recordingStorageQuotaBytes,
+            Integer recordingRetentionDays) {}
 
     public record UpdateOrganizationCommand(
             String organizationCode,
@@ -320,7 +370,11 @@ public class OrganizationService {
             LocalTime workingStartTime,
             LocalTime workingEndTime,
             Integer breakDurationMinutes,
-            Boolean phoneMaskingEnabled) {}
+            Boolean phoneMaskingEnabled,
+            Boolean recordingEnabled,
+            String recordingConsentNotice,
+            Long recordingStorageQuotaBytes,
+            Integer recordingRetentionDays) {}
 
     public record OrganizationView(
             UUID id,
@@ -342,6 +396,10 @@ public class OrganizationService {
             LocalTime workingEndTime,
             int breakDurationMinutes,
             boolean phoneMaskingEnabled,
+            boolean recordingEnabled,
+            String recordingConsentNotice,
+            long recordingStorageQuotaBytes,
+            int recordingRetentionDays,
             String status,
             Instant createdAt,
             Instant updatedAt) {}
