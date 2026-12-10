@@ -19,7 +19,8 @@
 | **Phase 7** | AI Call Summaries, Extracted Actions, Evaluation & Prompt-Injection Isolation (`AI-009`–`AI-017`, `ASEC-001`–`ASEC-008`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `108/108` tests (`0` failures/errors/skipped; `168` main & `48` test Java files; `7` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`13` files / `44` tests), `build` (`22` static routes) all exited `0`. |
 | **Phase 8** | Outbound Signed Webhooks, Delivery Retries & CRM Connectors (`R-02`, `TBD-016`, `INT-001`–`INT-015`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `116/116` tests (`0` failures/errors/skipped; `197` main & `52` test Java files; `8` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`14` files / `47` tests), `build` (`23` static routes) all exited `0`. |
 | **Phase 9** | Subscriptions, Billing, Plans & GST Invoicing (`BILL-001`–`BILL-015`, `TBD-014`, `TBD-015`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `122/122` tests (`0` failures/errors/skipped; `228` main & `55` test Java files; `9` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`15` files / `50` tests), `build` (`27/27` static pages across `25` routes) all exited `0`. |
-| **Phase 10** | Production Hardening, Security/Load Review & Launch Readiness (`TBD-017`–`TBD-019`) | **Pending PO Approval** | Waiting for Product Owner permission before starting Phase 10 |
+| **Phase 10** | Production Hardening, Security/Load Review & Launch Readiness (`TBD-017`–`TBD-019`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `128/128` tests (`0` failures/errors/skipped; `241` main & `58` test Java files; `10` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`16` files / `53` tests), `build` (`27/27` static pages across `25` routes) all exited `0`. |
+| **Phase 11** | Post-Launch Improvements, Enterprise Scale & Provider Portability | **Pending PO Approval** | Waiting for Product Owner permission & production GA metrics review |
 
 ---
 
@@ -138,6 +139,25 @@
 
 ---
 
+## Phase 10 Deliverables & Exit Gates
+- **Resolved Decisions (`ask_question`):**
+  - `TBD-017`: Standard B2B SaaS retention defaults (`Calls 36m / 1095d`, `Recordings/Transcripts/AI 180d`, `Async Exports 7d`, `Webhook Logs 90d`, `Audit Logs 365d`, `GST Invoices & Payments 8y` locked statutory hold) documented in [privacy-consent-retention-assumptions.md](docs/security/privacy-consent-retention-assumptions.md) and enforced on `organizations`.
+  - `TBD-018`: SMB MVP Launch profile (`100` active orgs, `~1,500` users, `50,000` calls/day, `~100 RPS` sustained / `250 RPS` peak; API read `P95 <= 500 ms`, Reports `P95 <= 2,000 ms`).
+  - `TBD-019`: Production `99.5%` availability target, `RPO <= 24h`, and `RTO <= 4h`.
+- **Database Migration (`V10__production_hardening_retention_and_indexes.sql`):**
+  - Extended `organizations` with `call_retention_days`, `export_retention_days`, `webhook_retention_days`, `audit_retention_days`; added `retention_purge_runs`, `rate_limit_counters`, and `7` composite query-plan indexes (`DATA-012`).
+- **Backend (`services/api`) — `128/128` tests passing:**
+  - Security & Startup Guardrails: `SecurityProperties`, `ProductionReadinessValidator` (fails fast in `staging`/`production` on dev secret fallbacks or `*` CORS), `SecurityConfig` hardened headers (`Permissions-Policy`, `X-Permitted-Cross-Domain-Policies`, optional HSTS), `RateLimitProperties`, and `JdbcDistributedRateLimiter` backed by PostgreSQL row locks (`rate_limit_counters`).
+  - Observability & Retention: HikariCP pooling + HTTP gzip compression + `/actuator/metrics` exposure (`application.yml`), `OpsProperties`, `OpsMetricsBinder` (`callos.queue.pending`, `callos.webhooks.dead_letter.total`), `RetentionPurgeRunEntity`, `RetentionSweepService` (preserves `LEGAL_HOLD` recordings and statutory GST invoices), `RetentionWorkerProcessor`, `OpsDiagnosticsService`, and `OpsController` (`/api/v1/ops/{diagnostics,retention-policy,retention/sweep}`).
+  - Phase 10 new backend suites (`+6` tests): `ProductionSecurityGuardTest` (`3`), `RetentionServiceTest` (`2`), `Phase10HardeningAndLoadBenchmarkTest` (`1` integration + P95 benchmark + `EXPLAIN` check).
+- **Frontend (`apps/web`) — `53/53` tests passing across `16` files:**
+  - Hardened CSP in [next.config.ts](apps/web/next.config.ts) (`object-src 'none'`, strips `'unsafe-eval'` in `NODE_ENV=production`, `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`); added [OpsRetentionPanel.tsx](apps/web/src/components/OpsRetentionPanel.tsx) tab inside `/settings` ([settings/page.tsx](apps/web/src/app/settings/page.tsx)) and Phase 10 Zod schemas/helpers in [api-client.ts](apps/web/src/lib/api-client.ts).
+  - Added [OpsRetentionPanel.test.tsx](apps/web/src/components/__tests__/OpsRetentionPanel.test.tsx) (`2` tests) and extended [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`17` tests).
+- **CI, Runbooks & Contract:**
+  - Added `vulnerability-scan` (Trivy FS `CRITICAL`/`HIGH` SCA & misconfig scan) to [ci.yml](.github/workflows/ci.yml), created [threat-model-and-security-review.md](docs/operations/threat-model-and-security-review.md) and [production-runbook-dr-and-release.md](docs/operations/production-runbook-dr-and-release.md), added `ADR-015` to [system-architecture-and-adrs.md](docs/architecture/system-architecture-and-adrs.md), and updated [openapi.yaml](packages/api-contracts/openapi.yaml) (`0.10.0-phase10`, `98` paths, `68` schemas), `.env.example`, [render.yaml](infra/deployment/render.yaml), `infra/deployment/README.md`, `README.md`, `PHASE_STATUS.md`, and `progress.md`.
+
+---
+
 ## Next Pending Step (Requires Explicit PO Approval)
-1. **Optional CI & Live DB Check:** Verify GitHub Actions CI on `OnkarGulhane/Shraviq` (`main`) and optionally run live PostgreSQL 17 / Render staging verification.
-2. **Product Owner Sign-Off** to start **Phase 10 (Production Hardening, Security/Load Review & Launch Readiness — `TBD-017`, `TBD-018`, `TBD-019`)**.
+1. **CI, DR Drill & External Sign-Offs:** Verify GitHub Actions CI on `OnkarGulhane/Shraviq` (`main`), replace `TBD-001` staging/prod custom domains, execute staging DB restore drill ([production-runbook-dr-and-release.md](docs/operations/production-runbook-dr-and-release.md)), & complete legal/CA review (`NFR-PRIV-007`).
+2. **Product Owner Sign-Off** before starting **Phase 11 (Post-Launch Scaling & Provider Migration)**.

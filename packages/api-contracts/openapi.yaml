@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CallOS Platform API
-  version: 0.9.0-phase9
+  version: 0.10.0-phase10
   description: >
     Versioned REST API contract (`/api/v1`) for the AI-Powered Call Management &
     Conversation Intelligence Platform. Covers Phase 1 system health/info, Phase 2
@@ -14,8 +14,10 @@ info:
     and Asynchronous Transcription Jobs, Phase 7 Isolated AI Call Insights,
     Prompt-Injection Guardrails, Inaccuracy Flagging, and Human-Approved CRM Follow-ups,
     Phase 8 Signed HTTPS Webhooks, SSRF Protection, Zoho CRM (Zoho Flow) &
-    Automation Connectors, Delivery Retries, and Replay, and Phase 9 Subscriptions,
-    Entitlements, Razorpay Checkouts, Verified Webhooks, and GST Invoice PDFs.
+    Automation Connectors, Delivery Retries, and Replay, Phase 9 Subscriptions,
+    Entitlements, Razorpay Checkouts, Verified Webhooks, and GST Invoice PDFs,
+    and Phase 10 Production Hardening, Retention Governance, Distributed Rate Limiting,
+    and Operational Diagnostics.
 servers:
   - url: http://localhost:8080/api/v1
     description: Local development server
@@ -38,6 +40,7 @@ tags:
   - name: AI Insights
   - name: Integrations
   - name: Billing
+  - name: Operations
 paths:
   /system/health:
     get:
@@ -1644,6 +1647,56 @@ paths:
         - bearerAuth: []
       responses:
         "204": { description: Queued transcription jobs claimed and processed }
+  /ops/diagnostics:
+    get:
+      tags: [Operations]
+      summary: Get DB pool, queue depths, SLA targets, and data retention overview
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Operational diagnostics snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsDiagnosticsView"
+  /ops/retention-policy:
+    put:
+      tags: [Operations]
+      summary: Update organization data retention windows (preserves 8-year GST invoices)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRetentionPolicyRequest"
+      responses:
+        "200":
+          description: Updated retention policy windows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetentionPolicyView"
+  /ops/retention/sweep:
+    post:
+      tags: [Operations]
+      summary: Execute dry-run or live tenant-scoped data retention sweep
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: dryRun
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Retention purge run result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetentionSweepResult"
 components:
   securitySchemes:
     bearerAuth:
@@ -2553,3 +2606,153 @@ components:
         processingStatus: { type: string }
         eventId: { type: string }
         invoiceId: { type: string, format: uuid, nullable: true }
+    UpdateRetentionPolicyRequest:
+      type: object
+      required:
+        [callRetentionDays, recordingRetentionDays, exportRetentionDays, webhookRetentionDays, auditRetentionDays]
+      properties:
+        callRetentionDays: { type: integer, minimum: 90, maximum: 3650 }
+        recordingRetentionDays: { type: integer, minimum: 30, maximum: 3650 }
+        exportRetentionDays: { type: integer, minimum: 1, maximum: 90 }
+        webhookRetentionDays: { type: integer, minimum: 7, maximum: 365 }
+        auditRetentionDays: { type: integer, minimum: 90, maximum: 2555 }
+    RetentionPolicyView:
+      type: object
+      required:
+        [
+          callRetentionDays,
+          recordingRetentionDays,
+          exportRetentionDays,
+          webhookRetentionDays,
+          auditRetentionDays,
+          invoiceRetentionDays,
+          invoicesStatutoryLocked
+        ]
+      properties:
+        callRetentionDays: { type: integer }
+        recordingRetentionDays: { type: integer }
+        exportRetentionDays: { type: integer }
+        webhookRetentionDays: { type: integer }
+        auditRetentionDays: { type: integer }
+        invoiceRetentionDays: { type: integer }
+        invoicesStatutoryLocked: { type: boolean }
+    PoolStats:
+      type: object
+      required: [provider, activeConnections, idleConnections, totalConnections, maxPoolSize]
+      properties:
+        provider: { type: string }
+        activeConnections: { type: integer }
+        idleConnections: { type: integer }
+        totalConnections: { type: integer }
+        maxPoolSize: { type: integer }
+    SlaTargetsView:
+      type: object
+      required: [availabilityTargetPercent, rpoHours, rtoHours, targetApiP95Ms, targetReportP95Ms]
+      properties:
+        availabilityTargetPercent: { type: string }
+        rpoHours: { type: integer }
+        rtoHours: { type: integer }
+        targetApiP95Ms: { type: integer }
+        targetReportP95Ms: { type: integer }
+    QueueStatsView:
+      type: object
+      required:
+        [queuedExports, queuedTranscriptions, pendingWebhookDeliveries, deadLetterWebhookDeliveries, legalHoldRecordings]
+      properties:
+        queuedExports: { type: integer }
+        queuedTranscriptions: { type: integer }
+        pendingWebhookDeliveries: { type: integer }
+        deadLetterWebhookDeliveries: { type: integer }
+        legalHoldRecordings: { type: integer }
+    RetentionRunView:
+      type: object
+      required:
+        [
+          id,
+          triggerMode,
+          purgedRecordings,
+          purgedTranscripts,
+          purgedInsights,
+          purgedExports,
+          purgedWebhookDeliveries,
+          purgedWebhookEvents,
+          skippedLegalHoldRecordings,
+          durationMs,
+          executedAt
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        triggerMode: { type: string }
+        purgedRecordings: { type: integer }
+        purgedTranscripts: { type: integer }
+        purgedInsights: { type: integer }
+        purgedExports: { type: integer }
+        purgedWebhookDeliveries: { type: integer }
+        purgedWebhookEvents: { type: integer }
+        skippedLegalHoldRecordings: { type: integer }
+        durationMs: { type: integer }
+        executedAt: { type: string, format: date-time }
+    OpsDiagnosticsView:
+      type: object
+      required:
+        [
+          serviceStatus,
+          databaseHealthy,
+          databaseLatencyMs,
+          storageProvider,
+          rateLimitProvider,
+          poolStats,
+          slaTargets,
+          queueStats,
+          retentionPolicy,
+          recentPurgeRuns,
+          capturedAtUtc
+        ]
+      properties:
+        serviceStatus: { type: string }
+        databaseHealthy: { type: boolean }
+        databaseLatencyMs: { type: integer }
+        storageProvider: { type: string }
+        rateLimitProvider: { type: string }
+        poolStats: { $ref: "#/components/schemas/PoolStats" }
+        slaTargets: { $ref: "#/components/schemas/SlaTargetsView" }
+        queueStats: { $ref: "#/components/schemas/QueueStatsView" }
+        retentionPolicy: { $ref: "#/components/schemas/RetentionPolicyView" }
+        recentPurgeRuns:
+          type: array
+          items: { $ref: "#/components/schemas/RetentionRunView" }
+        capturedAtUtc: { type: string, format: date-time }
+    RetentionSweepResult:
+      type: object
+      required:
+        [
+          runId,
+          organizationId,
+          triggerMode,
+          dryRun,
+          purgedRecordings,
+          purgedTranscripts,
+          purgedInsights,
+          purgedExports,
+          purgedWebhookDeliveries,
+          purgedWebhookEvents,
+          skippedLegalHoldRecordings,
+          invoicesPreservedUnderStatutoryHold,
+          durationMs,
+          executedAt
+        ]
+      properties:
+        runId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        triggerMode: { type: string }
+        dryRun: { type: boolean }
+        purgedRecordings: { type: integer }
+        purgedTranscripts: { type: integer }
+        purgedInsights: { type: integer }
+        purgedExports: { type: integer }
+        purgedWebhookDeliveries: { type: integer }
+        purgedWebhookEvents: { type: integer }
+        skippedLegalHoldRecordings: { type: integer }
+        invoicesPreservedUnderStatutoryHold: { type: boolean }
+        durationMs: { type: integer }
+        executedAt: { type: string, format: date-time }

@@ -50,6 +50,8 @@ services:
         value: gpt-4o-mini
       - key: INTEGRATIONS_SECRET_ENCRYPTION_KEY
         sync: false
+      - key: OPS_RETENTION_SCHEDULER_ENABLED
+        value: "true"
       - key: BILLING_PROVIDER
         value: razorpay
       - key: RAZORPAY_KEY_ID
@@ -58,6 +60,22 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      - key: DB_POOL_MAX_SIZE
+        value: "20"
+      - key: DB_POOL_MIN_IDLE
+        value: "5"
+      - key: RATE_LIMIT_PROVIDER
+        value: jdbc
+      - key: SECURITY_HSTS_ENABLED
+        value: "true"
+      - key: SECURITY_FAIL_ON_INSECURE_DEFAULTS
+        value: "true"
+      - key: OPS_AVAILABILITY_TARGET
+        value: "99.5"
+      - key: OPS_RPO_HOURS
+        value: "24"
+      - key: OPS_RTO_HOURS
+        value: "4"
 
   - type: worker
     name: callos-worker-staging
@@ -106,6 +124,8 @@ services:
         value: gpt-4o-mini
       - key: INTEGRATIONS_SECRET_ENCRYPTION_KEY
         sync: false
+      - key: OPS_RETENTION_SCHEDULER_ENABLED
+        value: "true"
 
 databases:
   - name: callos-postgres-staging

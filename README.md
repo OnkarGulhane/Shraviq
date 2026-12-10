@@ -60,7 +60,7 @@ cd services/api
 mvn verify
 mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
-Phase 1–9 endpoints (`http://localhost:8080`):
+Phase 1–10 endpoints (`http://localhost:8080`):
 - Liveness / Readiness: `GET /actuator/health/liveness`, `GET /actuator/health/readiness`
 - API Health / Info: `GET /api/v1/system/health`, `GET /api/v1/system/info`
 - Auth & Sessions: `/api/v1/auth/{register,login,refresh,logout,switch-organization,me,password/*}`
@@ -72,10 +72,11 @@ Phase 1–9 endpoints (`http://localhost:8080`):
 - AI Call Insights (Phase 7): `/api/v1/recordings/{id}/insights/{,generate,flag,apply-follow-up}`
 - Integrations & Webhooks (Phase 8): `/api/v1/integrations/{catalog,,{id},{id}/pause,{id}/resume,{id}/rotate-secret,{id}/test,deliveries,deliveries/{id},deliveries/{id}/replay,deliveries/process-pending}`
 - Subscriptions, Billing & GST Invoices (Phase 9): `/api/v1/billing/{subscription,checkout,subscription/cancel,payments,invoices,invoices/{id}/download-url,invoices/{id}/download,webhooks/gateway}`
+- Operations & Data Retention (Phase 10): `/api/v1/ops/{diagnostics,retention-policy,retention/sweep}`, authenticated `/actuator/metrics`
 - Swagger UI (local/dev only): `http://localhost:8080/swagger-ui.html`
 
 ### 4. Frontend (`apps/web`)
-Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes `/reports`, `/recordings`, `/integrations`, and `/billing/*` workspaces):
+Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes `/reports`, `/recordings`, `/integrations`, `/billing/*`, and `/settings` Data Retention & Ops workspaces):
 ```bash
 cd apps/web
 npm install

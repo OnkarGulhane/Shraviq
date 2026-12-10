@@ -45,3 +45,9 @@ After deploying staging:
 2. `GET https://api-staging.<your-domain>/actuator/health/readiness` → `{"status":"UP"}`
 3. `GET https://api-staging.<your-domain>/api/v1/system/health` → `200 OK` with `X-Correlation-Id` header
 4. Open `https://staging-app.<your-domain>` in browser and verify the System Connectivity card reads `UP` over HTTPS without CORS errors.
+
+---
+
+## 4. Phase 10 Operational Runbooks & Security Review
+- **Threat Model & Security Review:** [threat-model-and-security-review.md](../../docs/operations/threat-model-and-security-review.md)
+- **Production DR, Backups, Alerts, Key Rotation & Release Runbook:** [production-runbook-dr-and-release.md](../../docs/operations/production-runbook-dr-and-release.md)

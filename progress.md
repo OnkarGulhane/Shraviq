@@ -1,9 +1,9 @@
 # Shraviq (CallOS) — Project Progress, Technical Debt & Resume Tracker
 
-- **Last Updated:** 2026-12-10 (19:20 IST)
+- **Last Updated:** 2026-12-10 (19:48 IST)
 - **Repository:** `OnkarGulhane/Shraviq` ([github.com/OnkarGulhane/Shraviq](https://github.com/OnkarGulhane/Shraviq))
-- **Working Branch:** `main` (Phases 0–9 committed & synced)
-- **Current Milestone:** **Phase 9 Completed** | **Next Gate:** **Phase 10 (Awaiting Product Owner Approval)**
+- **Working Branch:** `main` (Phases 0–10 committed & synced)
+- **Current Milestone:** **Phase 10 Completed** | **Next Gate:** **Launch Cutover / Phase 11 (Awaiting Product Owner Approval)**
 
 ---
 
@@ -12,12 +12,12 @@
 | Dimension | Current State |
 | :--- | :--- |
 | **Product / Scope** | AI-Powered Call Management & Conversation Intelligence Platform for Sales & Inside-Sales SMB Teams |
-| **Completed Phases** | **Phases 0–9** (Foundation, Multi-Org RBAC Auth, Android Companion & Call Sync, CRM/Deals, Reports/Exports + R2 `StoragePort`, Recording Storage/Playback/Transcription, AI Call Insights & Prompt-Injection Isolation, Signed Webhooks & CRM Connectors, and Subscriptions, Billing, Plans & GST Invoicing) |
-| **Paused / Next Phase** | **Phase 10** — Production Hardening, Security/Load Review & Launch Readiness (`TBD-017`–`TBD-019` — **Requires PO Sign-Off**) |
-| **Backend Verification (`services/api`)** | **PASS** — `mvn.cmd -o clean verify` (`122/122` tests passing, `0` failures/errors/skipped, `228` main Java files, `55` test Java files, `9` Flyway migrations validated, JAR built) |
+| **Completed Phases** | **Phases 0–10** (Foundation, Multi-Org RBAC Auth, Android Companion & Call Sync, CRM/Deals, Reports/Exports + R2 `StoragePort`, Recording Storage/Playback/Transcription, AI Call Insights & Prompt-Injection Isolation, Signed Webhooks & CRM Connectors, Subscriptions/Billing/GST Invoicing, and Production Hardening, Retention, Distributed Rate Limiting & DR Runbooks) |
+| **Paused / Next Phase** | **Phase 11** — Post-Launch Scaling & Provider Portability (**Requires PO Sign-Off**) |
+| **Backend Verification (`services/api`)** | **PASS** — `mvn.cmd -o clean verify` (`128/128` tests passing, `0` failures/errors/skipped, `241` main Java files, `58` test Java files, `10` Flyway migrations validated, JAR built) |
 | **AI Service Verification (`services/ai-service`)** | **PASS** — `python -m pytest -v` (`6/6` tests passing, FastAPI + Pydantic v2 strict JSON & injection filter verification) |
-| **Frontend Verification (`apps/web`)** | **PASS** — `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (`15` test files / `50` tests passing), `npm.cmd run build` (`27/27` static pages across `25` routes) |
-| **OpenAPI Contract (`packages/api-contracts`)** | **`0.9.0-phase9`** — `95` paths, `60` schemas (YAML syntax verified) |
+| **Frontend Verification (`apps/web`)** | **PASS** — `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (`16` test files / `53` tests passing), `npm.cmd run build` (`27/27` static pages across `25` routes) |
+| **OpenAPI Contract (`packages/api-contracts`)** | **`0.10.0-phase10`** — `98` paths, `68` schemas (YAML syntax verified) |
 | **Android Companion (`apps/android`)** | Implemented (`24` files); JVM unit tests wired in [ci.yml](.github/workflows/ci.yml) (`android` job); not run locally because `ANDROID_HOME` is absent on dev machine |
 
 ---
@@ -36,11 +36,18 @@
 | **Phase 7** | AI Call Summaries, Extracted Actions, Prompt-Injection Isolation & Quality Evals | **Completed** | `V7__ai_call_insights.sql`, FastAPI `services/ai-service` (`6/6` pytest), `AiInsightSecurityGuard`, `CallInsightsPort` (`Mock`/`FastApiAiService`/`OpenAi`), `AiInsightsService`/`Controller`, post-STT trigger, cascade delete, `/recordings` separated AI Insights UI & human-approved Follow-up (`ADR-012`) |
 | **Phase 8** | Outbound Signed Webhooks, Delivery Retries & CRM Connectors | **Completed** | `V8__webhooks_and_integrations.sql`, SSRF & DNS-rebinding guard (`INT-013`), AES-256-GCM secret encryption (`INT-004`), HMAC-SHA256 signing (`INT-006/007`), `Zoho CRM (Zoho Flow)` + automation templates + Custom HTTPS Webhook, all 6 `R-02` event triggers, `FOR UPDATE SKIP LOCKED` retry/replay worker, `/integrations` UI (`ADR-013`) |
 | **Phase 9** | Subscriptions, Entitlements, Payment Gateway & GST Invoicing | **Completed** | `V9__billing_subscriptions_and_invoices.sql`, Razorpay/Mock `PaymentProviderPort`, `GstTaxCalculator` (`9% CGST + 9% SGST` / `18% IGST` in paise), zero-dependency `InvoicePdfGenerator` backed by `StoragePort`, `EntitlementChecker` quotas across invites/storage/transcription + `7`-day grace period, HMAC-verified webhook activation (`BILL-014`), `/billing/{subscription,invoices,payments}` UI (`ADR-014`) |
-| **Phase 10–11** | Production Hardening, Load Testing, SLA/DR & Provider Scaling | **Pending PO Approval** | Requires `TBD-017`–`TBD-019` (retention, load profile, availability/RTO/RPO) & PO sign-off |
+| **Phase 10** | Production Hardening, Security/Load Review & Launch Readiness | **Completed** | `V10__production_hardening_retention_and_indexes.sql` (`7` composite indexes, `retention_purge_runs`, `rate_limit_counters`), `ProductionReadinessValidator`, `JdbcDistributedRateLimiter`, `RetentionSweepService` (preserves `LEGAL_HOLD` & `8`-yr GST invoices), `OpsMetricsBinder`, `OpsController`, `/settings` Data Retention & Ops UI, hardened CSP (`next.config.ts`), Trivy SCA CI scan, Threat Model & DR Runbooks (`ADR-015`) |
+| **Phase 11** | Post-Launch Improvements, Enterprise Scale & Provider Portability | **Pending PO Approval** | Requires production usage telemetry, legal/CA sign-offs (`NFR-PRIV-007`), & PO sign-off |
 
 ---
 
 ## 3. Git History & Current Repository Footprint
+
+### Phase 10 Changeset (Production Hardening, Retention, Distributed Rate Limiting & DR Runbooks)
+- **Migration:** [V10__production_hardening_retention_and_indexes.sql](services/api/src/main/resources/db/migration/V10__production_hardening_retention_and_indexes.sql) (`organizations` retention columns, `retention_purge_runs`, `rate_limit_counters`, `7` composite indexes).
+- **Backend (`services/api`):** `OpsProperties`, `SecurityProperties`, `RateLimitProperties`, `ProductionReadinessValidator`, `SecurityConfig` hardened headers, `JdbcDistributedRateLimiter`, `com.callos.platform.ops` (`RetentionPurgeRun*`, `RetentionSweepService`, `RetentionWorkerProcessor`, `OpsMetricsBinder`, `OpsDiagnosticsService`), `OpsController`, plus `3` Phase 10 suites (`+6` -> `128/128`).
+- **Frontend (`apps/web`):** Hardened CSP ([next.config.ts](apps/web/next.config.ts)), [OpsRetentionPanel.tsx](apps/web/src/components/OpsRetentionPanel.tsx) & `/settings` `Data Retention & Ops` tab, [OpsRetentionPanel.test.tsx](apps/web/src/components/__tests__/OpsRetentionPanel.test.tsx) (`2` tests), [api-client.ts](apps/web/src/lib/api-client.ts) & [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`16` files / `53` tests, `27/27` static pages across `25` routes).
+- **Contracts, CI & Runbooks:** `openapi.yaml` (`0.10.0-phase10`, `98` paths, `68` schemas), Trivy SCA job ([ci.yml](.github/workflows/ci.yml)), [threat-model-and-security-review.md](docs/operations/threat-model-and-security-review.md), [production-runbook-dr-and-release.md](docs/operations/production-runbook-dr-and-release.md), `ADR-015`, `TBD-017`–`TBD-019`, `.env.example`, `render.yaml`, `README.md`, `PHASE_STATUS.md`, `progress.md`.
 
 ### Phase 9 Changeset (Subscriptions, Billing & GST Invoicing)
 - **Migration:** [V9__billing_subscriptions_and_invoices.sql](services/api/src/main/resources/db/migration/V9__billing_subscriptions_and_invoices.sql) (`billing_plans` `TRIAL`/`STARTER`/`GROWTH`, `billing_addons`, `organization_subscriptions`, `payment_checkout_sessions`, `payment_transactions`, `billing_invoices`, `billing_webhook_events`).
@@ -54,11 +61,12 @@
 - **Frontend (`apps/web`):** `/integrations` ([page.tsx](apps/web/src/app/integrations/page.tsx), [IntegrationsPage.test.tsx](apps/web/src/app/integrations/__tests__/IntegrationsPage.test.tsx)), `AppShell` & `dashboard` links, [api-client.ts](apps/web/src/lib/api-client.ts) & [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`14` files / `47` tests, `23` static routes).
 - **Contracts & Docs:** `openapi.yaml` (`0.8.0-phase8`, `87` paths, `50` schemas), `PHASE_STATUS.md`, `phase-0-decisions.md` (`TBD-016`), `system-architecture-and-adrs.md` (`ADR-013`), `.env.example`, `render.yaml`, `README.md`, `progress.md`.
 
-### Prior Pushed History (`origin/main` through `db2b0af`)
+### Prior Pushed History (`origin/main` through `d8836a0`)
+- `d8836a0` — `chore(contracts,infra,docs): update OpenAPI 0.9.0, env/Render config, README, and phase trackers`
+- `3935ce1` — `feat(web): implement Phase 8 integrations and Phase 9 billing/GST invoice workspaces`
+- `afa8158` — `feat(api,db): implement Phase 9 billing, Razorpay adapter, GST invoices, entitlements, and V9 migration`
+- `e120581` — `feat(api,db): implement Phase 8 outbound signed webhooks, CRM connectors, and V8 migration`
 - `db2b0af` — `chore(contracts,ci,docs): update OpenAPI 0.7.0, CI pipeline, Render blueprint, and trackers`
-- `fc145c8` — `feat(web): implement Phase 6-7 recordings, transcripts, and AI insights UI`
-- Phase 6–7 Backend + AI Service (`V6`, `V7`, `services/ai-service`) & Decision Docs (`11baa2f`)
-- `3ecb292` / `2c3fc9c` — Pre-Phase-6 R2 storage & `SKIP LOCKED` hardening
 
 ---
 
@@ -80,7 +88,7 @@
 | **`TBD-001`** | Final product domain/brand (`app.<domain>`, `api.<domain>`) | Launch | Using repo `Shraviq` / code slug `callos` |
 | **`TBD-016`** | First prebuilt CRM connector | Phase 8 | **Approved by PO (2026-12-10)** — `ZOHO_CRM_FLOW` + automation webhook templates + Custom HTTPS Webhooks |
 | **`TBD-014`, `TBD-015`** | Payment gateway, GST/tax rules, plan quotas/pricing | Phase 9 | **Approved by PO (2026-12-10)** — Razorpay (`PaymentProviderPort`), 18% GST (`CGST+SGST`/`IGST`), `STARTER`/`GROWTH` + add-ons + `7`-day grace period |
-| **`TBD-017`–`TBD-019`** | Data retention periods, load profile, availability/RTO/RPO | Phase 10 | Pending PO Approval |
+| **`TBD-017`–`TBD-019`** | Data retention periods, load profile, availability/RTO/RPO | Phase 10 | **Approved by PO (2026-12-10)** — Standard SaaS defaults (`Calls 36m`, `Audio/AI 180d`, `Exports 7d`, `Webhooks 90d`, `Audit 365d`, `GST Invoices 8y`), SMB profile (`100` orgs / `50k` calls/day / `P95<=500ms`), `99.5%` / `RPO<=24h` / `RTO<=4h` |
 
 ---
 
@@ -90,7 +98,7 @@
 | :--- | :--- | :--- | :--- |
 | **Resolved** | Private Object Storage ([S3CompatibleStorageAdapter.java](services/api/src/main/java/com/callos/platform/storage/S3CompatibleStorageAdapter.java)) | Implemented zero-dependency JDK SigV4 Cloudflare R2 / S3 adapter behind `StoragePort`, switchable via `app.storage.provider=r2|s3|local` with shared path-traversal validation (`StorageProperties`, `render.yaml`). | Ready for Phase 6 audio recordings and multi-instance staging; unit-tested (`8` new tests). |
 | **Resolved** | Worker Job Claiming & Isolation ([ExportWorkerProcessor.java](services/api/src/main/java/com/callos/platform/exports/ExportWorkerProcessor.java)) | Implemented `FOR UPDATE SKIP LOCKED` atomic `claimQueuedJobIds` + per-job transaction execution and isolated `@Scheduled` polling to `--app.mode=worker` (or explicit `app.exports.scheduler-enabled=true`). | Prevents duplicate pickup across concurrent worker/API replicas; verified via unit + integration tests. |
-| **Resolved (Node-Local)** | Rate Limiter Memory Growth ([InMemoryRateLimiter.java](services/api/src/main/java/com/callos/platform/security/InMemoryRateLimiter.java)) | Added atomic per-bucket window tracking and periodic stale bucket eviction respecting each bucket's TTL. | Heap leak fixed; distributed Redis `RateLimiterPort` remains planned for Phase 10–11 multi-node scale (`TBD-010`). |
+| **Resolved** | Distributed Rate Limiter ([JdbcDistributedRateLimiter.java](services/api/src/main/java/com/callos/platform/security/JdbcDistributedRateLimiter.java)) | Added PostgreSQL `rate_limit_counters` row-locked `JdbcDistributedRateLimiter` behind `RateLimiterPort` (`app.rate-limit.provider=jdbc` in Render staging/prod). | Removes single-node ceiling across multi-instance stateless API replicas; Redis stays optional for Phase 11 ultra-high-RPS scale. |
 | **Resolved** | Doc Hygiene ([README.md](README.md)) | Removed duplicate `### 5. Android Companion` section. | Clean documentation. |
 | **Medium** | Report Aggregation Scaling ([ReportsService.java](services/api/src/main/java/com/callos/platform/reports/ReportsService.java)) | Evaluates org call events in JVM memory for guaranteed parity across UI & exports. | Move heavy aggregates to SQL / materialized views before Phase 10–11 enterprise volume (`TBD-018`). |
 | **Medium** | Live PostgreSQL Integration Verification ([application-test.yml](services/api/src/main/resources/application-test.yml), [ci.yml](.github/workflows/ci.yml)) | Maven `verify` validates `V1`–`V7` + `SKIP LOCKED` on H2 `MODE=PostgreSQL`; local machine has PostgreSQL 17 (`psql.exe`) installed without Docker. | Smoke-test `local` profile against local PostgreSQL 17 or Render Staging PostgreSQL before cloud cutover. |
@@ -103,19 +111,19 @@
 
 - **Backend (`e:\callos\services\api`):**
   - Command: `mvn.cmd -f "e:\callos\services\api\pom.xml" -o clean verify`
-  - Result: **`Tests run: 122, Failures: 0, Errors: 0, Skipped: 0`**, `228` main & `55` test Java files, Flyway validated `9` migrations (`V1`–`V9`), `BUILD SUCCESS`, Spring Boot JAR repackaged.
+  - Result: **`Tests run: 128, Failures: 0, Errors: 0, Skipped: 0`**, `241` main & `58` test Java files, Flyway validated `10` migrations (`V1`–`V10`), `BUILD SUCCESS`, Spring Boot JAR repackaged.
 - **AI Microservice (`e:\callos\services\ai-service`):**
   - Command: `python -m pytest -v`
   - Result: **`6 passed`**, `0` warnings/failures (internal token auth, sales extraction, delimiter-escape/injection blocking, strict schema validation `422`, OpenAI JSON schema mock transport, transcript-redacted logging).
 - **Frontend (`e:\callos\apps\web`):**
   - Commands: `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`
-  - Result: ESLint `0` warnings/errors, `tsc --noEmit` exit `0`, Vitest **`15` files / `50` tests passing**, Next.js production build **`27/27` static pages across `25` routes** built cleanly.
+  - Result: ESLint `0` warnings/errors, `tsc --noEmit` exit `0`, Vitest **`16` files / `53` tests passing**, Next.js production build **`27/27` static pages across `25` routes** built cleanly.
 - **API Contract (`e:\callos\packages\api-contracts\openapi.yaml`):**
-  - Python `yaml.safe_load` check passed: version `0.9.0-phase9`, `95` paths, `60` component schemas (plus `ci.yml` & `render.yaml` YAML validated).
+  - Python `yaml.safe_load` check passed: version `0.10.0-phase10`, `98` paths, `68` component schemas (plus `ci.yml` & `render.yaml` YAML validated).
 
 ---
 
 ## 7. Quick Resume Checklist
 
-1. **Optional Live DB / Staging Verification:** Verify GitHub Actions CI run for `OnkarGulhane/Shraviq` (`main`), and optionally run local PostgreSQL 17 (`pg_isready` port `5432`) / Render staging smoke verification (`BILLING_PROVIDER=razorpay`, `AI_INSIGHTS_PROVIDER`).
-2. **Product Owner Approval for Phase 10:** Explicitly approve starting **Phase 10 (Production Hardening, Security/Load Review & Launch Readiness — `TBD-017`, `TBD-018`, `TBD-019`)**.
+1. **GitHub CI & Launch Cutover Checks:** Verify GitHub Actions CI (including Trivy SCA & Gitleaks) for `OnkarGulhane/Shraviq` (`main`), set `TBD-001` custom domains, execute staging PostgreSQL backup/restore drill ([production-runbook-dr-and-release.md](docs/operations/production-runbook-dr-and-release.md)), and complete external legal/GST sign-offs (`NFR-PRIV-007`).
+2. **Product Owner Approval for Phase 11:** Explicitly approve starting **Phase 11 (Post-Launch Scaling & Provider Portability)** when ready to resume after break.
