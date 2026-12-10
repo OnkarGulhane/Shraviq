@@ -1,9 +1,9 @@
 # Shraviq (CallOS) — Project Progress, Technical Debt & Resume Tracker
 
-**Last Updated:** 2026-12-09 (15:25 IST)  
+**Last Updated:** 2026-12-10 (17:12 IST)  
 **Repository:** `OnkarGulhane/Shraviq` ([github.com/OnkarGulhane/Shraviq](https://github.com/OnkarGulhane/Shraviq))  
-**Working Branch:** `main` (`origin/main` synced through Phase 5)  
-**Current Milestone:** **Phase 5 Completed** | **Next Gate:** **Phase 6 (Awaiting Product Owner Approval)**
+**Working Branch:** `main` (`origin/main` synced through Phase 5 + Pre-Phase-6 hardening)  
+**Current Milestone:** **Phase 5 + High-Priority Technical Debt Completed** | **Next Gate:** **Phase 6 (Awaiting Product Owner Approval)**
 
 ---
 
@@ -12,9 +12,9 @@
 | Dimension | Current State |
 | :--- | :--- |
 | **Product / Scope** | AI-Powered Call Management & Conversation Intelligence Platform for Sales & Inside-Sales SMB Teams |
-| **Completed Phases** | **Phases 0, 1, 2, 3, 4, and 5** (Foundation, Multi-Org RBAC Auth, Android Companion & Call Sync, CRM Contacts/Follow-ups/Deals, Reports/Exclusions & Async CSV/XLSX Exports) |
+| **Completed Phases** | **Phases 0–5 + Pre-Phase-6 Hardening** (Foundation, Multi-Org RBAC Auth, Android Companion & Call Sync, CRM/Deals, Reports/Exports + Cloudflare R2/S3 `StoragePort`, `SKIP LOCKED` Worker Claiming, Rate-Limiter Eviction) |
 | **Paused / Next Phase** | **Phase 6** — Recording Storage, Consent, Playback & Transcription Foundation (**Requires PO Sign-Off + `TBD-004` / `TBD-006`**) |
-| **Backend Verification (`services/api`)** | **PASS** — `mvn.cmd -o clean verify` (`78/78` tests passing, `0` failures/errors/skipped, `130` main Java files, `35` test Java files, `5` Flyway migrations validated, JAR built) |
+| **Backend Verification (`services/api`)** | **PASS** — `mvn.cmd -o clean verify` (`90/90` tests passing, `0` failures/errors/skipped, `132` main Java files, `39` test Java files, `5` Flyway migrations validated, JAR built) |
 | **Frontend Verification (`apps/web`)** | **PASS** — `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (`12` test files / `38` tests passing), `npm.cmd run build` (`21/21` static routes) |
 | **OpenAPI Contract (`packages/api-contracts`)** | **`0.5.0-phase5`** — `56` paths, `26` schemas (YAML syntax verified) |
 | **Android Companion (`apps/android`)** | Implemented (`24` files); JVM unit tests wired in [ci.yml](.github/workflows/ci.yml) (`android` job); not run locally because `ANDROID_HOME` is absent on dev machine |
@@ -49,11 +49,11 @@
 - `786f8b3` — `feat(web): implement Phase 1-4 Next.js UI for auth, orgs, devices, call logs, CRM, and deals`
 - `3499e3e` — `feat(android,contracts): add Kotlin Android companion app and OpenAPI 0.4.0-phase4 contract`
 
-### Phase 5 Changeset (Committed on `main`)
-- **Migration:** [V5__reports_excluded_numbers_and_exports.sql](services/api/src/main/resources/db/migration/V5__reports_excluded_numbers_and_exports.sql)
-- **Backend (`services/api`):** `StoragePort`, `LocalPrivateStorageAdapter`, `ExcludedPhoneNumber*`, `ReportsService`, `ReportsController`, `TabularExportWriter`, `Export*`, `ExportsController`, updated `OpportunityService` & `CallLogService`, `application-test.yml`, plus 6 new Phase 5 unit/integration test classes
-- **Frontend (`apps/web`):** `/reports` page & tests, updated `api-client.ts` & tests, `AppShell.tsx` & tests, `dashboard/page.tsx`
-- **Contracts & Governance Docs:** `openapi.yaml` (`0.5.0-phase5`), `PHASE_STATUS.md`, `README.md`, `phase-0-decisions.md`, `domain-glossary-and-metrics.md`, `system-architecture-and-adrs.md`, `progress.md`
+### Pre-Phase-6 Technical Debt Remediation Changeset (Committed on `main`)
+- **Cloudflare R2 / S3-Compatible `StoragePort`:** [StorageProperties.java](services/api/src/main/java/com/callos/platform/config/StorageProperties.java), [StoragePort.java](services/api/src/main/java/com/callos/platform/storage/StoragePort.java) (shared path-traversal validation), [LocalPrivateStorageAdapter.java](services/api/src/main/java/com/callos/platform/storage/LocalPrivateStorageAdapter.java) (`provider=local`), [S3CompatibleStorageAdapter.java](services/api/src/main/java/com/callos/platform/storage/S3CompatibleStorageAdapter.java) (zero-dependency JDK SigV4 `provider=r2|s3`)
+- **Atomic Worker Claiming & Scheduler Isolation:** [ExportJobRepository.java](services/api/src/main/java/com/callos/platform/exports/ExportJobRepository.java) (`FOR UPDATE SKIP LOCKED`), [ExportService.java](services/api/src/main/java/com/callos/platform/exports/ExportService.java), [ExportWorkerProcessor.java](services/api/src/main/java/com/callos/platform/exports/ExportWorkerProcessor.java) (worker-mode / explicit-flag isolation), [WorkerModeRunner.java](services/api/src/main/java/com/callos/platform/worker/WorkerModeRunner.java)
+- **Rate Limiter & Config Hygiene:** [InMemoryRateLimiter.java](services/api/src/main/java/com/callos/platform/security/InMemoryRateLimiter.java) (atomic per-bucket stale window eviction), `application.yml`, `application-local.yml`, `application-test.yml`, `.env.example`, `infra/deployment/render.yaml`, `infra/deployment/README.md`, `README.md`
+- **New/Updated Tests:** `StoragePropertiesTest` (1), `StorageAdapterSelectionTest` (3), `S3CompatibleStorageAdapterTest` (4), `ExportWorkerProcessorTest` (2), `ExportServiceTest` (3), `InMemoryRateLimiterTest` (2), `Phase5ReportsAndExportsIntegrationTest` (`SKIP LOCKED` idempotency)
 
 ---
 
@@ -80,16 +80,16 @@
 
 ## 5. Technical Debt & Known Risks Register
 
-| Severity | Component / Area | Observation & Evidence | Impact / Risk | Target Phase / Action |
-| :--- | :--- | :--- | :--- | :--- |
-| **High** | Private Object Storage ([LocalPrivateStorageAdapter.java](services/api/src/main/java/com/callos/platform/storage/LocalPrivateStorageAdapter.java)) | Writes export artifacts to local filesystem (`java.io.tmpdir/callos-private-storage` unless `app.storage.local-dir` is set). | Ephemeral container restarts or multi-replica deployments lose artifacts across instances. | **Phase 6 / Staging**: Implement Cloudflare R2 (`TBD-011`, `ADR-005`) S3-compatible `StoragePort` adapter before hosting recordings or scaling workers. |
-| **High** | Worker Job Scheduling & Claiming ([ExportWorkerProcessor.java](services/api/src/main/java/com/callos/platform/exports/ExportWorkerProcessor.java), [WorkerModeRunner.java](services/api/src/main/java/com/callos/platform/worker/WorkerModeRunner.java)) | Export poller (`@Scheduled(fixedDelay = 3000)`) runs whenever `app.exports.scheduler-enabled` defaults `true` without `FOR UPDATE SKIP LOCKED` row-level locking or strict `--app.mode=worker` gating. | Concurrent API/worker instances could double-pick the same `QUEUED` export row under load. | **Phase 6**: Gate schedulers on worker mode / worker flag and claim jobs atomically using PostgreSQL `SKIP LOCKED` (`ADR-004`). |
-| **Medium** | Distributed Rate Limiting ([InMemoryRateLimiter.java](services/api/src/main/java/com/callos/platform/security/InMemoryRateLimiter.java)) | Uses node-local `ConcurrentHashMap<String, Deque<Instant>>` without distributed state or periodic stale-bucket eviction. | Rate limits are per-instance under multi-node scaling and map keys accumulate over long uptimes. | **Phase 10–11**: Add periodic key eviction or migrate `RateLimiterPort` to Redis (`TBD-010`). |
-| **Medium** | Report Aggregation Scaling ([ReportsService.java](services/api/src/main/java/com/callos/platform/reports/ReportsService.java)) | Loads org call events in date range and evaluates P0/P1 metrics in JVM memory for guaranteed parity across UI & exports. | High memory/latency under large multi-year or enterprise tenant datasets. | **Phase 10–11**: Push heavy aggregates to SQL queries / materialized views once load profile (`TBD-018`) requires it. |
-| **Medium** | Live PostgreSQL Integration Verification ([application-test.yml](services/api/src/main/resources/application-test.yml), [ci.yml](.github/workflows/ci.yml)) | Maven `verify` validates all `5` Flyway migrations on H2 (`MODE=PostgreSQL`), while real PostgreSQL 16 verification relies on `docker compose up -d postgres` / staging Render PostgreSQL. | Subtle PostgreSQL-only query/index edge cases are untested in offline CI H2 runs. | **Pre-Staging / Phase 6**: Add Testcontainers or Docker PostgreSQL CI verification step and smoke-test live `local` profile. |
-| **Medium** | Android Local SDK Verification (`apps/android`) | `ANDROID_HOME` is absent on the current Windows dev workstation; Android tests run via GitHub Actions `android` job only (`ci.yml`). | Local edits to Kotlin companion require CI feedback or Android SDK install, plus OEM hardware tests (`TBD-002`). | **Phase 6 / Pre-Release**: Run GitHub Actions `android` job and test physical target devices (Android 10–15). |
-| **Low** | AI Orchestration Stub (`services/ai-service`) | Contains only skeleton [README.md](services/ai-service/README.md). | No runnable AI worker service yet. | **Phase 6–7**: Implement transcription/extraction FastAPI pipeline after `TBD-004` & `TBD-006`. |
-| **Low** | Minor Doc Duplication ([README.md](README.md)) | Lines `29–34` and `46–51` duplicate the `### 5. Android Companion` snippet. | Cosmetic only. | **Next Docs Edit**: Remove duplicate block in `README.md`. |
+| Status / Severity | Component / Area | Observation & Evidence | Impact / Action |
+| :--- | :--- | :--- | :--- |
+| **Resolved** | Private Object Storage ([S3CompatibleStorageAdapter.java](services/api/src/main/java/com/callos/platform/storage/S3CompatibleStorageAdapter.java)) | Implemented zero-dependency JDK SigV4 Cloudflare R2 / S3 adapter behind `StoragePort`, switchable via `app.storage.provider=r2|s3|local` with shared path-traversal validation (`StorageProperties`, `render.yaml`). | Ready for Phase 6 audio recordings and multi-instance staging; unit-tested (`8` new tests). |
+| **Resolved** | Worker Job Claiming & Isolation ([ExportWorkerProcessor.java](services/api/src/main/java/com/callos/platform/exports/ExportWorkerProcessor.java)) | Implemented `FOR UPDATE SKIP LOCKED` atomic `claimQueuedJobIds` + per-job transaction execution and isolated `@Scheduled` polling to `--app.mode=worker` (or explicit `app.exports.scheduler-enabled=true`). | Prevents duplicate pickup across concurrent worker/API replicas; verified via unit + integration tests. |
+| **Resolved (Node-Local)** | Rate Limiter Memory Growth ([InMemoryRateLimiter.java](services/api/src/main/java/com/callos/platform/security/InMemoryRateLimiter.java)) | Added atomic per-bucket window tracking and periodic stale bucket eviction respecting each bucket's TTL. | Heap leak fixed; distributed Redis `RateLimiterPort` remains planned for Phase 10–11 multi-node scale (`TBD-010`). |
+| **Resolved** | Doc Hygiene ([README.md](README.md)) | Removed duplicate `### 5. Android Companion` section. | Clean documentation. |
+| **Medium** | Report Aggregation Scaling ([ReportsService.java](services/api/src/main/java/com/callos/platform/reports/ReportsService.java)) | Evaluates org call events in JVM memory for guaranteed parity across UI & exports. | Move heavy aggregates to SQL / materialized views before Phase 10–11 enterprise volume (`TBD-018`). |
+| **Medium** | Live PostgreSQL Integration Verification ([application-test.yml](services/api/src/main/resources/application-test.yml), [ci.yml](.github/workflows/ci.yml)) | Maven `verify` validates `V1`–`V5` + `SKIP LOCKED` on H2 `MODE=PostgreSQL`; local machine has PostgreSQL 17 (`psql.exe`) installed without Docker. | Smoke-test `local` profile against local PostgreSQL 17 or Render Staging PostgreSQL before Phase 6 cutover. |
+| **Medium** | Android Local SDK Verification (`apps/android`) | `ANDROID_HOME` absent locally; Android build/tests wired via GitHub Actions `android` job (`ci.yml`). | Verify CI run on GitHub Actions and physical devices (`TBD-002`) during Phase 6. |
+| **Low** | AI Orchestration Stub (`services/ai-service`) | Skeleton [README.md](services/ai-service/README.md) only. | Implement FastAPI pipeline in Phase 6–7 after `TBD-004` & `TBD-006`. |
 
 ---
 
@@ -97,7 +97,7 @@
 
 - **Backend (`e:\callos\services\api`):**
   - Command: `mvn.cmd -f "e:\callos\services\api\pom.xml" -o clean verify`
-  - Result: **`Tests run: 78, Failures: 0, Errors: 0, Skipped: 0`**, Flyway validated `5` migrations (`V1`–`V5`), `BUILD SUCCESS`, Spring Boot JAR repackaged.
+  - Result: **`Tests run: 90, Failures: 0, Errors: 0, Skipped: 0`**, `132` main & `39` test Java files, Flyway validated `5` migrations (`V1`–`V5`), `BUILD SUCCESS`, Spring Boot JAR repackaged.
 - **Frontend (`e:\callos\apps\web`):**
   - Commands: `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`
   - Result: ESLint `0` warnings/errors, `tsc --noEmit` exit `0`, Vitest **`12` files / `38` tests passing**, Next.js production build **`21/21` static routes** built cleanly.

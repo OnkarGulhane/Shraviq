@@ -31,8 +31,9 @@ Deploy via Docker (`infra/docker/api.Dockerfile`) or the Blueprint at [render.ya
      - `DB_PASSWORD=<db_password>`
      - `CORS_ALLOWED_ORIGINS=https://staging-app.<your-domain>` (exact origin list; never `*`)
      - `LOG_FORMAT=json`
+     - `STORAGE_PROVIDER=r2`, `STORAGE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `STORAGE_BUCKET=<bucket>`, `STORAGE_REGION=auto`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PATH_STYLE_ACCESS=true` (required on both `api` and `worker` services so `api` reads signed export/recording artifacts stored by `worker`)
 3. **Background Worker (`worker` service):**
-   - Shares `infra/docker/api.Dockerfile` with command override `--app.mode=worker`.
+   - Shares `infra/docker/api.Dockerfile` with command override `--app.mode=worker` (which automatically enables background export/media pollers with `FOR UPDATE SKIP LOCKED` claiming; `api` replicas leave schedulers off).
 4. **TLS & Custom Domains:** Attach `api-staging.<your-domain>` with enforced HTTPS.
 
 ---

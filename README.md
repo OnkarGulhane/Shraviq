@@ -26,13 +26,6 @@ callos/
 └── PHASE_STATUS.md             # Current phase, exit gates & next approved step
 ```
 
-### 5. Android Companion (`apps/android`)
-Requires Android SDK Platform 35 and Gradle 8.10.2:
-```bash
-cd apps/android
-gradle testDebugUnitTest
-```
-
 ---
 
 ## Prerequisites (Local Development)
@@ -42,13 +35,6 @@ gradle testDebugUnitTest
 - **Node.js 22+ / 24+** and **npm 10+**
 - **Android SDK 35 + Gradle 8.10.2** (required to compile/test `apps/android`; verified in GitHub Actions `android` job)
 - **Docker & Docker Compose** (optional locally for PostgreSQL container; H2 PostgreSQL-compatibility mode runs automated unit/integration tests without Docker)
-
-### 5. Android Companion (`apps/android`)
-Requires Android SDK Platform 35 and Gradle 8.10.2:
-```bash
-cd apps/android
-gradle testDebugUnitTest
-```
 
 ---
 
