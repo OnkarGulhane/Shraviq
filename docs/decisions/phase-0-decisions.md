@@ -39,6 +39,11 @@
 | **TBD-006 — STT & LLM Provider Stack** | **Deepgram (STT) + OpenAI (LLM)** behind vendor-neutral `TranscriptionPort` / AI adapter interfaces (with deterministic `mock` adapter for local/test) | Decouples backend orchestration (`ADR-008`) for Phase 6 STT transcription and Phase 7 AI summaries/insights. |
 | **Phase 6 Scope (`REC-*`, `AI-001`–`008`)** | Full SRS Phase 6: private audio upload/validation, quota & consent gating, short-lived playback URLs, retention/legal hold, plus async `TranscriptionJob` lifecycle & transcript viewer | Defers AI call summaries/scorecards/evals (`AI-009`–`017`) cleanly to Phase 7. |
 
+| **TBD-016 — First Prebuilt CRM Connector & Automation Templates (`INT-014`)** | **Zoho CRM (via Zoho Flow)** as first prebuilt CRM connector, alongside **Zapier / Pabbly Connect / Make** webhook automation templates and **Custom Signed HTTPS Webhooks (`P0`)** (`LeadSquared`, `Odoo`, `B2B Bricks` listed in catalog roadmap) | Locks Phase 8 connector implementation and Zoho Flow payload mapping alongside all 6 `R-02` webhook events. |
+| **Phase 8 Event Coverage (`R-02`)** | All 6 canonical SRS business events enabled: `call.created`, `call.updated`, `lead.status_changed`, `followup.created`, `opportunity.status_changed`, `transcript.completed` | Emitted transactionally before worker dispatch via `PlatformBusinessEvent` -> durable `webhook_events`. |
+| **TBD-014 — Payment Gateway, GST & Invoicing (`BILL-006`–`BILL-014`)** | **Razorpay** primary gateway behind `PaymentProviderPort` (+ deterministic `MockPaymentProviderAdapter`); **18% GST added on subtotal** (9% CGST + 9% SGST intra-state vs 18% IGST inter-state relative to supplier state `MH` / Maharashtra); sequential **`INV-YYYYMM-NNNNNN`** invoice numbering; idempotent HMAC-SHA256 webhook activation only | Ensures frontend redirects never unlock entitlements (`BILL-014`) and GST tax invoices include valid tenant-scoped PDF downloads. |
+| **TBD-015 — Plans, Quotas, Add-ons & Grace Period (`BILL-001`–`BILL-005`, `BILL-015`)** | Evaluation `TRIAL` (10 seats, 5 GB, 300 mins) -> **`STARTER`** (`INR 499`/seat/mo, 5 GB, 300 mins/mo) & **`GROWTH`** (`INR 999`/seat/mo, 25 GB, 1,500 mins/mo); Add-on packs (`+10 GB` `INR 299`/mo, `+500 mins` `INR 499`/mo); **7-day grace period** on failed payments before downgrade/suspension | Enforces seats, storage, and monthly transcription quotas consistently in backend services. |
+
 ---
 
 ## 2. Remaining Pre-Phase-1 / Phase-Specific Inputs Needed
@@ -49,11 +54,8 @@
 
 ---
 
-## 3. Later-Phase TBDs (Tracked, Non-Blocking for Phase 6)
+## 3. Later-Phase TBDs (Tracked, Non-Blocking through Phase 9)
 
-- `TBD-014`: Payment gateway, GST/tax calculation, invoice numbering, refunds, proration (Phase 9)
-- `TBD-015`: Commercial plan names, prices, quotas, add-on packs, grace period (Phase 9)
-- `TBD-016`: First prebuilt CRM connector selection (Phase 8)
 - `TBD-017`: Final retention periods per data type (Phase 0/10 — requires legal review)
 - `TBD-018`: Target load profile, tenant count, concurrency, calls/day (Phase 0/10)
 - `TBD-019`: Production availability SLA, RTO, RPO (Phase 10)
