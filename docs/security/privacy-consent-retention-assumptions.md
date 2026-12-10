@@ -29,20 +29,20 @@
 
 ---
 
-## 3. Data Retention & Deletion Policy Matrix (`TBD-017`)
+## 3. Data Retention & Deletion Policy Matrix (`TBD-017` — PO Approved Baseline)
 
-> All retention durations are `TBD` pending Product Owner + Legal sign-off. Deletion workflows must purge or schedule purge of **both** PostgreSQL metadata and private S3 objects (`DATA-009`), respecting explicit legal holds or statutory tax retention.
+> Approved defaults below are enforced in `organizations` & `RetentionSweepService` (`V10`). External legal counsel review remains required prior to commercial compliance claims (`NFR-PRIV-007`). Deletion workflows purge **both** PostgreSQL metadata/derived records and private S3/R2 objects (`DATA-009`), respecting explicit `LEGAL_HOLD` and statutory GST tax retention.
 
-| Data Category | Proposed Default Consideration (Needs Approval) | Hard Delete vs. Anonymize | Statutory / Legal Hold Exception |
+| Data Category | Approved Default (`TBD-017`) | Hard Delete vs. Purge Behavior | Statutory / Legal Hold Exception |
 |---|---|---|---|
-| **Call Metadata (`CallEvent`)** | `TBD` (e.g., 12–36 months or active subscription + grace) | Soft-delete → scheduled purge on tenant offboarding | Explicit legal hold if flagged |
-| **Audio Recordings (`Recording`)** | `TBD` (shorter than metadata, e.g., 90–180 days, or plan-based) | Delete S3 object + mark purged | Legal hold |
-| **Transcripts & Segments** | `TBD` (aligned with or longer than audio) | Delete with recording or separate schedule | Legal hold |
-| **AI Insights** | `TBD` (aligned with transcript or CRM history) | Delete with transcript | — |
-| **Async Export Files (`ExportJob`)** | Short-lived (e.g., 24h–7 days after completion -> `EXPIRED`) | Auto-delete S3 object via bucket lifecycle + worker | None |
-| **Invoices & Payment Records** | Statutory tax retention (e.g., 8 years under Indian GST/accounting rules — verify with CA/legal) | Retain per law even after org cancellation | Statutory requirement |
-| **Audit & Security Logs** | `TBD` (e.g., 1–7 years; append-only for normal users) | Immutable archive / scheduled purge | Security/forensic hold |
-| **Webhook Delivery Logs** | `TBD` (e.g., 30–90 days) | Rolling purge | — |
+| **Call Metadata (`CallEvent`)** | **36 months (`1,095` days)** configurable (`90`–`3,650` days) | Soft-retention / scheduled purge when not pinned by legal hold | Explicit `LEGAL_HOLD` on linked recordings |
+| **Audio Recordings (`Recording`)** | **180 days** configurable (`30`–`3,650` days) | Delete private R2/local object + mark `PURGED` / `DELETED` (`call_ai_insights` + `transcripts` cascade purged) | `LEGAL_HOLD` (`RECORDING_ON_LEGAL_HOLD`) |
+| **Transcripts & Segments** | **180 days** (aligned with parent `Recording`) | Purged together when parent recording expires or is deleted | Legal hold |
+| **AI Insights** | **180 days** (aligned with parent `Recording` / `Transcript`) | Purged together with parent transcript/recording | Legal hold |
+| **Async Export Files (`ExportJob`)** | **7 days** configurable (`1`–`90` days) | Worker marks `EXPIRED` at download TTL (`24h`) and purges R2/S3 object & metadata past `export_retention_days` | None |
+| **Invoices & Payment Records** | **8 years (`2,920` days) minimum** (Indian GST/tax statutory hold) | **Locked / never auto-purged** by tenant or automated retention sweeps (`BILL-010`) | Statutory GST tax obligation |
+| **Audit & Security Logs** | **365 days** configurable (`90`–`2,555` days) | Append-only during retention window; archival/export before purge | Security/forensic hold |
+| **Webhook Delivery Logs** | **90 days** configurable (`7`–`365` days) | Automated child-first purge (`webhook_delivery_attempts` -> `webhook_deliveries` -> orphaned `webhook_events`) | — |
 
 ---
 

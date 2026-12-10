@@ -43,6 +43,9 @@
 | **Phase 8 Event Coverage (`R-02`)** | All 6 canonical SRS business events enabled: `call.created`, `call.updated`, `lead.status_changed`, `followup.created`, `opportunity.status_changed`, `transcript.completed` | Emitted transactionally before worker dispatch via `PlatformBusinessEvent` -> durable `webhook_events`. |
 | **TBD-014 — Payment Gateway, GST & Invoicing (`BILL-006`–`BILL-014`)** | **Razorpay** primary gateway behind `PaymentProviderPort` (+ deterministic `MockPaymentProviderAdapter`); **18% GST added on subtotal** (9% CGST + 9% SGST intra-state vs 18% IGST inter-state relative to supplier state `MH` / Maharashtra); sequential **`INV-YYYYMM-NNNNNN`** invoice numbering; idempotent HMAC-SHA256 webhook activation only | Ensures frontend redirects never unlock entitlements (`BILL-014`) and GST tax invoices include valid tenant-scoped PDF downloads. |
 | **TBD-015 — Plans, Quotas, Add-ons & Grace Period (`BILL-001`–`BILL-005`, `BILL-015`)** | Evaluation `TRIAL` (10 seats, 5 GB, 300 mins) -> **`STARTER`** (`INR 499`/seat/mo, 5 GB, 300 mins/mo) & **`GROWTH`** (`INR 999`/seat/mo, 25 GB, 1,500 mins/mo); Add-on packs (`+10 GB` `INR 299`/mo, `+500 mins` `INR 499`/mo); **7-day grace period** on failed payments before downgrade/suspension | Enforces seats, storage, and monthly transcription quotas consistently in backend services. |
+| **TBD-017 — Data Retention & Automated Purge Defaults (`DATA-009`, `NFR-PRIV-004`)** | **Standard B2B SaaS defaults:** Call metadata `36 months` (`1095` days), Audio Recordings / Transcripts / AI Insights `180 days` (blocked under `LEGAL_HOLD`), Async Exports `7 days` (`EXPIRED` + storage purge), Webhook delivery logs `90 days`, Audit logs `365 days`, **Invoices & Payment Records `8 years` statutory GST hold** | Enforced via `organizations` retention columns, `RetentionSweepService`, and `retention_purge_runs` (`V10`). |
+| **TBD-018 — Launch Load Profile & Scaling Baseline (`NFR-PERF-001`–`003`, `NFR-SCL`)** | **SMB MVP Launch Profile:** `100` active orgs (`~1,500` users, `50,000` calls/day, `~100 RPS` sustained / `250 RPS` peak), API reads P95 `<= 500 ms`, Reports P95 `<= 2,000 ms`, HikariCP pooling + HTTP gzip compression + optional multi-node JDBC distributed rate limiting (`RateLimiterPort`) | Drives `V10` composite indexes, query-plan benchmarks, and Render container sizing. |
+| **TBD-019 — Production Availability, RPO & RTO (`NFR-REL-005`, `NFR-REL-006`)** | **99.5% Availability Target | RPO <= 24h | RTO <= 4 hours:** Daily automated managed PostgreSQL backups (plus PITR where tier supports), Cloudflare R2 versioning + lifecycle protection, monthly restore drills | Anchors disaster recovery, backup restore, rollback, and alerting runbooks (`docs/operations/`). |
 
 ---
 
@@ -54,8 +57,8 @@
 
 ---
 
-## 3. Later-Phase TBDs (Tracked, Non-Blocking through Phase 9)
+## 3. Approved Phase 10 Baselines (`TBD-017`–`TBD-019`)
 
-- `TBD-017`: Final retention periods per data type (Phase 0/10 — requires legal review)
-- `TBD-018`: Target load profile, tenant count, concurrency, calls/day (Phase 0/10)
-- `TBD-019`: Production availability SLA, RTO, RPO (Phase 10)
+- `TBD-017`: Approved default retention windows (`Calls` `1095` days / `36` months, `Recordings`/`Transcripts`/`AI Insights` `180` days unless `LEGAL_HOLD`, `Async Exports` `7` days, `Webhook Deliveries` `90` days, `Audit Logs` `365` days, `GST Invoices & Payments` immutable `8`-year statutory retention); external legal counsel sign-off remains gated before formal compliance claims (`NFR-PRIV-007`).
+- `TBD-018`: Approved SMB launch load profile (`100` active orgs, `~1,500` users, `50,000` calls/day, `~100 RPS` sustained / `250 RPS` peak, API P95 `<= 500 ms`, Reports P95 `<= 2,000 ms`).
+- `TBD-019`: Approved production SLA/DR baseline (`99.5%` availability target, `RPO <= 24h`, `RTO <= 4h`).
