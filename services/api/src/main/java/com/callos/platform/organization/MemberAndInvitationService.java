@@ -3,6 +3,7 @@ package com.callos.platform.organization;
 import com.callos.platform.api.v1.error.ApiException;
 import com.callos.platform.audit.AuditService;
 import com.callos.platform.config.AppProperties;
+import com.callos.platform.events.EntitlementChecker;
 import com.callos.platform.identity.AuthService;
 import com.callos.platform.identity.EmailPort;
 import com.callos.platform.identity.RefreshSessionRepository;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +56,7 @@ public class MemberAndInvitationService {
     private final EmailPort emailPort;
     private final AuditService auditService;
     private final AppProperties properties;
+    private final EntitlementChecker entitlementChecker;
 
     public MemberAndInvitationService(
             OrganizationRepository organizationRepository,
@@ -70,6 +73,41 @@ public class MemberAndInvitationService {
             EmailPort emailPort,
             AuditService auditService,
             AppProperties properties) {
+        this(
+                organizationRepository,
+                membershipRepository,
+                teamRepository,
+                teamManagerRepository,
+                invitationRepository,
+                userRepository,
+                refreshSessionRepository,
+                authorizationService,
+                authService,
+                tokenCryptoService,
+                rateLimiter,
+                emailPort,
+                auditService,
+                properties,
+                EntitlementChecker.noop());
+    }
+
+    @Autowired
+    public MemberAndInvitationService(
+            OrganizationRepository organizationRepository,
+            MembershipRepository membershipRepository,
+            TeamRepository teamRepository,
+            TeamManagerRepository teamManagerRepository,
+            InvitationRepository invitationRepository,
+            UserRepository userRepository,
+            RefreshSessionRepository refreshSessionRepository,
+            AuthorizationService authorizationService,
+            AuthService authService,
+            TokenCryptoService tokenCryptoService,
+            RateLimiterPort rateLimiter,
+            EmailPort emailPort,
+            AuditService auditService,
+            AppProperties properties,
+            EntitlementChecker entitlementChecker) {
         this.organizationRepository = organizationRepository;
         this.membershipRepository = membershipRepository;
         this.teamRepository = teamRepository;
@@ -84,6 +122,7 @@ public class MemberAndInvitationService {
         this.emailPort = emailPort;
         this.auditService = auditService;
         this.properties = properties;
+        this.entitlementChecker = entitlementChecker != null ? entitlementChecker : EntitlementChecker.noop();
     }
 
     @Transactional(readOnly = true)
@@ -185,6 +224,8 @@ public class MemberAndInvitationService {
                 .findById(orgId)
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.NOT_FOUND, "ORGANIZATION_NOT_FOUND", "Organization not found"));
+
+        entitlementChecker.assertSeatAvailable(orgId);
 
         Instant now = Instant.now();
         String rawToken = tokenCryptoService.generateOpaqueToken();

@@ -1,5 +1,6 @@
 package com.callos.platform.transcription;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -27,4 +28,13 @@ public interface TranscriptionJobRepository extends JpaRepository<TranscriptionJ
             value = "SELECT * FROM transcription_jobs WHERE status = 'QUEUED' ORDER BY created_at ASC LIMIT :batchSize FOR UPDATE SKIP LOCKED",
             nativeQuery = true)
     List<TranscriptionJobEntity> lockNextQueuedJobs(@Param("batchSize") int batchSize);
+
+    @Query(
+            value = "SELECT COALESCE(SUM(COALESCE(r.duration_seconds, 60)), 0) "
+                    + "FROM transcription_jobs j JOIN recordings r ON j.recording_id = r.id "
+                    + "WHERE j.organization_id = :orgId "
+                    + "AND j.status IN ('PENDING', 'QUEUED', 'PROCESSING', 'COMPLETED') "
+                    + "AND j.created_at >= :since",
+            nativeQuery = true)
+    long sumConsumedSecondsSince(@Param("orgId") UUID organizationId, @Param("since") Instant since);
 }

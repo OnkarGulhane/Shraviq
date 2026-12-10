@@ -4,6 +4,9 @@ import com.callos.platform.ai.AiInsightsService;
 import com.callos.platform.api.v1.error.ApiException;
 import com.callos.platform.audit.AuditService;
 import com.callos.platform.config.TranscriptionProperties;
+import com.callos.platform.events.EntitlementChecker;
+import com.callos.platform.events.PlatformBusinessEvent;
+import com.callos.platform.events.PlatformEventPublisher;
 import com.callos.platform.identity.UserEntity;
 import com.callos.platform.identity.UserRepository;
 import com.callos.platform.recordings.RecordingEntity;
@@ -30,6 +33,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +63,8 @@ public class TranscriptionService {
     private final AiInsightsService aiInsightsService;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final PlatformEventPublisher eventPublisher;
+    private final EntitlementChecker entitlementChecker;
 
     public TranscriptionService(
             TranscriptionJobRepository jobRepository,
@@ -72,6 +78,66 @@ public class TranscriptionService {
             AiInsightsService aiInsightsService,
             AuditService auditService,
             ObjectMapper objectMapper) {
+        this(
+                jobRepository,
+                transcriptRepository,
+                recordingRepository,
+                userRepository,
+                tenantAccessService,
+                storagePort,
+                transcriptionPort,
+                transcriptionProperties,
+                aiInsightsService,
+                auditService,
+                objectMapper,
+                PlatformEventPublisher.noop(),
+                EntitlementChecker.noop());
+    }
+
+    public TranscriptionService(
+            TranscriptionJobRepository jobRepository,
+            TranscriptRepository transcriptRepository,
+            RecordingRepository recordingRepository,
+            UserRepository userRepository,
+            TenantAccessService tenantAccessService,
+            StoragePort storagePort,
+            TranscriptionPort transcriptionPort,
+            TranscriptionProperties transcriptionProperties,
+            AiInsightsService aiInsightsService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            PlatformEventPublisher eventPublisher) {
+        this(
+                jobRepository,
+                transcriptRepository,
+                recordingRepository,
+                userRepository,
+                tenantAccessService,
+                storagePort,
+                transcriptionPort,
+                transcriptionProperties,
+                aiInsightsService,
+                auditService,
+                objectMapper,
+                eventPublisher,
+                EntitlementChecker.noop());
+    }
+
+    @Autowired
+    public TranscriptionService(
+            TranscriptionJobRepository jobRepository,
+            TranscriptRepository transcriptRepository,
+            RecordingRepository recordingRepository,
+            UserRepository userRepository,
+            TenantAccessService tenantAccessService,
+            StoragePort storagePort,
+            TranscriptionPort transcriptionPort,
+            TranscriptionProperties transcriptionProperties,
+            AiInsightsService aiInsightsService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            PlatformEventPublisher eventPublisher,
+            EntitlementChecker entitlementChecker) {
         this.jobRepository = jobRepository;
         this.transcriptRepository = transcriptRepository;
         this.recordingRepository = recordingRepository;
@@ -83,6 +149,8 @@ public class TranscriptionService {
         this.aiInsightsService = aiInsightsService;
         this.auditService = auditService;
         this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher != null ? eventPublisher : PlatformEventPublisher.noop();
+        this.entitlementChecker = entitlementChecker != null ? entitlementChecker : EntitlementChecker.noop();
     }
 
     @Transactional
@@ -107,6 +175,9 @@ public class TranscriptionService {
                     "RECORDING_NOT_AVAILABLE",
                     "Recording must be AVAILABLE before starting transcription");
         }
+
+        entitlementChecker.assertTranscriptionMinutesAvailable(
+                recording.getOrganizationId(), recording.getDurationSeconds());
 
         if (jobRepository.existsByOrganizationIdAndRecordingIdAndStatusIn(
                 recording.getOrganizationId(), recordingId, ACTIVE_STATUSES)) {
@@ -259,6 +330,21 @@ public class TranscriptionService {
                         job.getId().toString(),
                         Map.of("modelVersion", completed.modelVersion(), "language", completed.detectedLanguage()),
                         null);
+
+                eventPublisher.publish(new PlatformBusinessEvent(
+                        job.getOrganizationId(),
+                        "transcript.completed",
+                        "Transcript",
+                        transcript.getId(),
+                        job.getRequestedByUserId(),
+                        Map.of(
+                                "transcriptId", transcript.getId().toString(),
+                                "recordingId", recording.getId().toString(),
+                                "transcriptionJobId", job.getId().toString(),
+                                "provider", transcriptionPort.providerName(),
+                                "modelVersion", completed.modelVersion(),
+                                "detectedLanguage", completed.detectedLanguage()),
+                        doneAt));
 
                 try {
                     aiInsightsService.generateForTranscript(

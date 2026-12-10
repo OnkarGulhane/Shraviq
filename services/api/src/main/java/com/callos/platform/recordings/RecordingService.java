@@ -10,6 +10,7 @@ import com.callos.platform.calls.PhoneNumberUtils;
 import com.callos.platform.config.RecordingProperties;
 import com.callos.platform.device.DeviceEntity;
 import com.callos.platform.device.DeviceRepository;
+import com.callos.platform.events.EntitlementChecker;
 import com.callos.platform.identity.UserEntity;
 import com.callos.platform.identity.UserRepository;
 import com.callos.platform.organization.OrganizationEntity;
@@ -37,6 +38,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -65,6 +67,7 @@ public class RecordingService {
     private final TokenCryptoService tokenCryptoService;
     private final AuditService auditService;
     private final RecordingProperties recordingProperties;
+    private final EntitlementChecker entitlementChecker;
 
     public RecordingService(
             RecordingRepository recordingRepository,
@@ -80,6 +83,39 @@ public class RecordingService {
             TokenCryptoService tokenCryptoService,
             AuditService auditService,
             RecordingProperties recordingProperties) {
+        this(
+                recordingRepository,
+                callEventRepository,
+                deviceRepository,
+                userRepository,
+                transcriptionJobRepository,
+                transcriptRepository,
+                callAiInsightRepository,
+                tenantAccessService,
+                audioValidationService,
+                storagePort,
+                tokenCryptoService,
+                auditService,
+                recordingProperties,
+                EntitlementChecker.noop());
+    }
+
+    @Autowired
+    public RecordingService(
+            RecordingRepository recordingRepository,
+            CallEventRepository callEventRepository,
+            DeviceRepository deviceRepository,
+            UserRepository userRepository,
+            TranscriptionJobRepository transcriptionJobRepository,
+            TranscriptRepository transcriptRepository,
+            CallAiInsightRepository callAiInsightRepository,
+            TenantAccessService tenantAccessService,
+            AudioValidationService audioValidationService,
+            StoragePort storagePort,
+            TokenCryptoService tokenCryptoService,
+            AuditService auditService,
+            RecordingProperties recordingProperties,
+            EntitlementChecker entitlementChecker) {
         this.recordingRepository = recordingRepository;
         this.callEventRepository = callEventRepository;
         this.deviceRepository = deviceRepository;
@@ -93,6 +129,7 @@ public class RecordingService {
         this.tokenCryptoService = tokenCryptoService;
         this.auditService = auditService;
         this.recordingProperties = recordingProperties;
+        this.entitlementChecker = entitlementChecker != null ? entitlementChecker : EntitlementChecker.noop();
     }
 
     @Transactional
@@ -155,6 +192,7 @@ public class RecordingService {
                     "RECORDING_QUOTA_EXCEEDED",
                     "Organization recording storage quota exceeded");
         }
+        entitlementChecker.assertStorageAvailable(org.getId(), cmd.sizeBytes());
 
         Instant now = Instant.now();
         UUID recordingId = UUID.randomUUID();

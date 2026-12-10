@@ -22,4 +22,6 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, UU
 
     long countByOrganizationIdAndRoleAndStatus(
             UUID organizationId, OrganizationRole role, String status);
+
+    long countByOrganizationIdAndStatus(UUID organizationId, String status);
 }

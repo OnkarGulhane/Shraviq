@@ -15,4 +15,6 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, UU
 
     boolean existsByOrganizationIdAndEmailNormalizedAndStatus(
             UUID organizationId, String emailNormalized, String status);
+
+    long countByOrganizationIdAndStatus(UUID organizationId, String status);
 }

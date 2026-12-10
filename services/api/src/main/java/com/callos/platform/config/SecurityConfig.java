@@ -53,6 +53,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/password/reset",
                                 "/api/v1/invitations/accept",
                                 "/api/v1/devices/pair",
+                                "/api/v1/billing/webhooks/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html")
