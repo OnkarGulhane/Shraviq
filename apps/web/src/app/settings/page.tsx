@@ -40,6 +40,12 @@ export default function SettingsPage() {
   const [workingEndTime, setWorkingEndTime] = useState("18:30");
   const [breakDurationMinutes, setBreakDurationMinutes] = useState("60");
   const [phoneMaskingEnabled, setPhoneMaskingEnabled] = useState(false);
+  const [recordingEnabled, setRecordingEnabled] = useState(true);
+  const [recordingConsentNotice, setRecordingConsentNotice] = useState(
+    "By uploading or attaching call audio, you confirm required participant notice and consent under organization policy.",
+  );
+  const [recordingQuotaMb, setRecordingQuotaMb] = useState("1024");
+  const [recordingRetentionDays, setRecordingRetentionDays] = useState("180");
   const [savingOrg, setSavingOrg] = useState(false);
 
   // Change password form state
@@ -68,6 +74,12 @@ export default function SettingsPage() {
       setWorkingEndTime(data.workingEndTime.slice(0, 5));
       setBreakDurationMinutes(String(data.breakDurationMinutes));
       setPhoneMaskingEnabled(data.phoneMaskingEnabled);
+      setRecordingEnabled(data.recordingEnabled);
+      setRecordingConsentNotice(data.recordingConsentNotice);
+      setRecordingQuotaMb(
+        String(Math.max(1, Math.round(data.recordingStorageQuotaBytes / (1024 * 1024)))),
+      );
+      setRecordingRetentionDays(String(data.recordingRetentionDays));
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -105,6 +117,10 @@ export default function SettingsPage() {
         workingEndTime: `${workingEndTime}:00`,
         breakDurationMinutes: Number(breakDurationMinutes),
         phoneMaskingEnabled,
+        recordingEnabled,
+        recordingConsentNotice,
+        recordingStorageQuotaBytes: Math.max(1, Number(recordingQuotaMb)) * 1024 * 1024,
+        recordingRetentionDays: Math.max(1, Number(recordingRetentionDays)),
       });
       setOrg(updated);
       await reloadSession();
@@ -434,6 +450,82 @@ export default function SettingsPage() {
                   >
                     Enable phone-number masking in Call Logs (CALL-016)
                   </label>
+                </div>
+
+                <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Call Recording Policy &amp; Consent (TBD-004)
+                    </h2>
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                      <input
+                        id="set-recording-enabled"
+                        type="checkbox"
+                        disabled={!canManageSettings}
+                        checked={recordingEnabled}
+                        onChange={(e) => setRecordingEnabled(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300"
+                      />
+                      <span>Enable private audio storage</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="set-consent-notice"
+                      className="block text-xs font-medium text-slate-600"
+                    >
+                      Consent Disclosure Text (Shown Before Upload Attestation)
+                    </label>
+                    <textarea
+                      id="set-consent-notice"
+                      rows={2}
+                      maxLength={500}
+                      disabled={!canManageSettings}
+                      value={recordingConsentNotice}
+                      onChange={(e) => setRecordingConsentNotice(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="set-recording-quota"
+                        className="block text-xs font-medium text-slate-600"
+                      >
+                        Storage Quota (MB)
+                      </label>
+                      <input
+                        id="set-recording-quota"
+                        type="number"
+                        min={1}
+                        max={1048576}
+                        disabled={!canManageSettings}
+                        value={recordingQuotaMb}
+                        onChange={(e) => setRecordingQuotaMb(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="set-recording-retention"
+                        className="block text-xs font-medium text-slate-600"
+                      >
+                        Retention Window (Days)
+                      </label>
+                      <input
+                        id="set-recording-retention"
+                        type="number"
+                        min={1}
+                        max={3650}
+                        disabled={!canManageSettings}
+                        value={recordingRetentionDays}
+                        onChange={(e) => setRecordingRetentionDays(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {canManageSettings ? (

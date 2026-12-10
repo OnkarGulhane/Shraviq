@@ -66,6 +66,10 @@ export const OrganizationViewSchema = z.object({
   workingEndTime: z.string(),
   breakDurationMinutes: z.number(),
   phoneMaskingEnabled: z.boolean(),
+  recordingEnabled: z.boolean(),
+  recordingConsentNotice: z.string(),
+  recordingStorageQuotaBytes: z.number(),
+  recordingRetentionDays: z.number(),
   status: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -1952,4 +1956,597 @@ export async function downloadQueuedExportBlob(
     blob: await response.blob(),
     fileName: urlMeta.data.fileName ?? `export-${jobId}`,
   };
+}
+
+// ---------- Phase 6: Call Recordings, Consent Policy & Asynchronous Transcription ----------
+
+export const RecordingSourceTypeEnum = z.enum([
+  "USER_UPLOAD",
+  "AUTHORIZED_DEVICE_SYNC",
+  "ADMIN_IMPORT",
+]);
+export type RecordingSourceType = z.infer<typeof RecordingSourceTypeEnum>;
+
+export const RecordingStatusEnum = z.enum([
+  "PENDING_UPLOAD",
+  "AVAILABLE",
+  "DELETED",
+  "EXPIRED",
+]);
+export type RecordingStatus = z.infer<typeof RecordingStatusEnum>;
+
+export const RetentionStateEnum = z.enum([
+  "ACTIVE",
+  "LEGAL_HOLD",
+  "PURGE_SCHEDULED",
+  "PURGED",
+]);
+export type RetentionState = z.infer<typeof RetentionStateEnum>;
+
+export const RecordingViewSchema = z.object({
+  id: z.string(),
+  callEventId: z.string().nullable(),
+  ownerUserId: z.string(),
+  ownerName: z.string(),
+  sourceType: RecordingSourceTypeEnum,
+  sourceDeviceId: z.string().nullable(),
+  consentAttested: z.boolean(),
+  consentNoticeSnapshot: z.string(),
+  status: RecordingStatusEnum,
+  originalFilename: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number(),
+  durationSeconds: z.number().nullable(),
+  checksumSha256: z.string(),
+  retentionState: RetentionStateEnum,
+  retainUntil: z.string().nullable(),
+  callType: CallTypeEnum.nullable(),
+  phoneNumber: z.string().nullable(),
+  contactName: z.string().nullable(),
+  callTimestamp: z.string().nullable(),
+  latestTranscriptionJobId: z.string().nullable(),
+  latestTranscriptionStatus: z.string().nullable(),
+  transcriptAvailable: z.boolean(),
+  aiScore: z.number().nullable(),
+  aiInsightStatus: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type RecordingView = z.infer<typeof RecordingViewSchema>;
+
+export const QuotaSummaryViewSchema = z.object({
+  usedBytes: z.number(),
+  quotaBytes: z.number(),
+  availableCount: z.number(),
+  recordingEnabled: z.boolean(),
+  recordingConsentNotice: z.string(),
+  retentionDays: z.number(),
+});
+export type QuotaSummaryView = z.infer<typeof QuotaSummaryViewSchema>;
+
+export const RecordingPageResponseSchema = z.object({
+  items: z.array(RecordingViewSchema),
+  page: z.number(),
+  size: z.number(),
+  totalElements: z.number(),
+  totalPages: z.number(),
+  phoneMaskingApplied: z.boolean(),
+  quota: QuotaSummaryViewSchema,
+});
+export type RecordingPageResponse = z.infer<typeof RecordingPageResponseSchema>;
+
+export const UploadSessionViewSchema = z.object({
+  recording: RecordingViewSchema,
+  uploadUrl: z.string(),
+  uploadToken: z.string(),
+  expiresAt: z.string(),
+});
+export type UploadSessionView = z.infer<typeof UploadSessionViewSchema>;
+
+export const PlaybackUrlViewSchema = z.object({
+  playbackUrl: z.string(),
+  filename: z.string(),
+  contentType: z.string(),
+  expiresAt: z.string(),
+});
+export type PlaybackUrlView = z.infer<typeof PlaybackUrlViewSchema>;
+
+export const TranscriptionJobStatusEnum = z.enum([
+  "PENDING",
+  "QUEUED",
+  "PROCESSING",
+  "COMPLETED",
+  "FAILED",
+  "NO_VOICE",
+  "CANCELLED",
+]);
+export type TranscriptionJobStatus = z.infer<typeof TranscriptionJobStatusEnum>;
+
+export const TranscriptionJobViewSchema = z.object({
+  id: z.string(),
+  recordingId: z.string(),
+  originalFilename: z.string(),
+  status: TranscriptionJobStatusEnum,
+  languageCode: z.string(),
+  provider: z.string(),
+  modelVersion: z.string().nullable(),
+  attemptCount: z.number(),
+  maxAttempts: z.number(),
+  reprocessOfJobId: z.string().nullable(),
+  failureCategory: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  requestedByUserId: z.string(),
+  requestedByName: z.string(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type TranscriptionJobView = z.infer<typeof TranscriptionJobViewSchema>;
+
+export const TranscriptSegmentSchema = z.object({
+  startSeconds: z.number(),
+  endSeconds: z.number(),
+  speaker: z.string(),
+  text: z.string(),
+});
+
+export const TranscriptViewSchema = z.object({
+  id: z.string(),
+  recordingId: z.string(),
+  transcriptionJobId: z.string(),
+  transcriptText: z.string(),
+  segments: z.array(TranscriptSegmentSchema),
+  detectedLanguage: z.string(),
+  provider: z.string(),
+  modelVersion: z.string(),
+  confidenceScore: z.number().nullable(),
+  aiGenerated: z.boolean(),
+  contentLabel: z.string(),
+  createdAt: z.string(),
+});
+export type TranscriptView = z.infer<typeof TranscriptViewSchema>;
+
+export async function listRecordings(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  params: {
+    ownerUserId?: string;
+    callEventId?: string;
+    status?: RecordingStatus | "";
+    page?: number;
+    size?: number;
+  } = {},
+): Promise<RecordingPageResponse> {
+  const query = new URLSearchParams();
+  if (params.ownerUserId) query.set("ownerUserId", params.ownerUserId);
+  if (params.callEventId) query.set("callEventId", params.callEventId);
+  if (params.status) query.set("status", params.status);
+  if (params.page !== undefined) query.set("page", String(params.page));
+  if (params.size !== undefined) query.set("size", String(params.size));
+  const qs = query.toString();
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings${qs ? `?${qs}` : ""}`,
+    {
+      accessToken,
+      organizationId,
+      schema: RecordingPageResponseSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function getRecordingQuota(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<QuotaSummaryView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/recordings/quota", {
+    accessToken,
+    organizationId,
+    schema: QuotaSummaryViewSchema,
+  });
+  return res.data;
+}
+
+export async function createRecordingUploadSession(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  payload: {
+    callEventId?: string;
+    ownerUserId?: string;
+    sourceType?: RecordingSourceType;
+    sourceDeviceId?: string;
+    consentAttested: boolean;
+    filename: string;
+    contentType: string;
+    sizeBytes: number;
+    durationSeconds?: number;
+    checksumSha256: string;
+  },
+): Promise<UploadSessionView> {
+  const res = await apiRequest(apiBaseUrl, "/api/v1/recordings/upload-session", {
+    method: "POST",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: UploadSessionViewSchema,
+  });
+  return res.data;
+}
+
+export async function uploadRecordingBytes(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  uploadUrl: string,
+  payload: ArrayBuffer | Uint8Array,
+): Promise<void> {
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const bodyBytes = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
+  const response = await fetch(`${normalizedBase}${uploadUrl}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      Authorization: `Bearer ${accessToken}`,
+      "X-Organization-Id": organizationId,
+      "X-Correlation-Id": correlationId,
+    },
+    body: bodyBytes.slice().buffer,
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const rawBody: unknown = await response.json().catch(() => null);
+    const parsedError = ApiErrorSchema.safeParse(rawBody);
+    if (parsedError.success) {
+      throw new ApiClientError(
+        parsedError.data.message,
+        parsedError.data.code,
+        parsedError.data.status,
+        parsedError.data.correlationId,
+      );
+    }
+    throw new ApiClientError(
+      "Unable to upload audio payload",
+      "RECORDING_UPLOAD_FAILED",
+      response.status,
+      correlationId,
+    );
+  }
+}
+
+export async function completeRecordingUpload(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+  uploadToken?: string,
+): Promise<RecordingView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/complete`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: uploadToken ? { uploadToken } : {},
+      schema: RecordingViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function fetchRecordingPlaybackBlob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+): Promise<{ blob: Blob; filename: string; contentType: string; expiresAt: string }> {
+  const meta = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/playback-url`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: PlaybackUrlViewSchema,
+    },
+  );
+  const correlationId = createCorrelationId();
+  const normalizedBase = apiBaseUrl.replace(/\/+$/, "");
+  const response = await fetch(`${normalizedBase}${meta.data.playbackUrl}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "X-Organization-Id": organizationId,
+      "X-Correlation-Id": correlationId,
+    },
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new ApiClientError(
+      "Unable to stream authorized audio recording",
+      "RECORDING_STREAM_FAILED",
+      response.status,
+      correlationId,
+    );
+  }
+  return {
+    blob: await response.blob(),
+    filename: meta.data.filename,
+    contentType: meta.data.contentType,
+    expiresAt: meta.data.expiresAt,
+  };
+}
+
+export async function updateRecordingRetention(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+  payload: { retentionState: RetentionState; retainUntil?: string },
+): Promise<RecordingView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/retention`,
+    {
+      method: "PATCH",
+      accessToken,
+      organizationId,
+      body: payload,
+      schema: RecordingViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function deleteRecording(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+  reason?: string,
+): Promise<void> {
+  const qs = reason ? `?reason=${encodeURIComponent(reason)}` : "";
+  await apiRequest<void>(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}${qs}`,
+    {
+      method: "DELETE",
+      accessToken,
+      organizationId,
+    },
+  );
+}
+
+export async function startTranscriptionJob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+  payload: { languageCode?: string; reprocess?: boolean } = {},
+): Promise<TranscriptionJobView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/transcription-jobs`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: payload,
+      schema: TranscriptionJobViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function listTranscriptionJobs(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId?: string,
+): Promise<TranscriptionJobView[]> {
+  const qs = recordingId ? `?recordingId=${encodeURIComponent(recordingId)}` : "";
+  const res = await apiRequest(apiBaseUrl, `/api/v1/transcription-jobs${qs}`, {
+    accessToken,
+    organizationId,
+    schema: z.array(TranscriptionJobViewSchema),
+  });
+  return res.data;
+}
+
+export async function retryTranscriptionJob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  jobId: string,
+): Promise<TranscriptionJobView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/transcription-jobs/${jobId}/retry`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: TranscriptionJobViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function cancelTranscriptionJob(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  jobId: string,
+): Promise<TranscriptionJobView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/transcription-jobs/${jobId}/cancel`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: TranscriptionJobViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function processPendingTranscriptions(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+): Promise<void> {
+  await apiRequest<void>(apiBaseUrl, "/api/v1/transcription-jobs/process-pending", {
+    method: "POST",
+    accessToken,
+    organizationId,
+  });
+}
+
+export async function fetchTranscriptForRecording(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+): Promise<TranscriptView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/transcript`,
+    {
+      accessToken,
+      organizationId,
+      schema: TranscriptViewSchema,
+    },
+  );
+  return res.data;
+}
+
+// ---------- Phase 7: AI Call Summaries, Extracted Insights & Human-Approved Follow-ups ----------
+
+export const AiInsightStatusEnum = z.enum(["PENDING", "COMPLETED", "FAILED"]);
+export type AiInsightStatus = z.infer<typeof AiInsightStatusEnum>;
+
+export const AiInsightViewSchema = z.object({
+  id: z.string(),
+  recordingId: z.string(),
+  transcriptionJobId: z.string(),
+  transcriptId: z.string(),
+  status: AiInsightStatusEnum,
+  summary: z.string().nullable(),
+  conversationPurpose: z.string().nullable(),
+  customerIntent: z.string().nullable(),
+  keyTopics: z.array(z.string()),
+  objections: z.array(z.string()),
+  commitments: z.array(z.string()),
+  suggestedNextSteps: z.array(z.string()),
+  score: z.number().nullable(),
+  provider: z.string(),
+  modelVersion: z.string(),
+  promptTemplateVersion: z.string(),
+  schemaVersion: z.string(),
+  validationPassed: z.boolean(),
+  failureCategory: z.string().nullable(),
+  failureMessage: z.string().nullable(),
+  flaggedInaccurate: z.boolean(),
+  flagReason: z.string().nullable(),
+  flaggedAt: z.string().nullable(),
+  aiGenerated: z.boolean(),
+  contentLabel: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AiInsightView = z.infer<typeof AiInsightViewSchema>;
+
+export async function fetchAiInsightsForRecording(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+): Promise<AiInsightView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/insights`,
+    {
+      accessToken,
+      organizationId,
+      schema: AiInsightViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function generateAiInsights(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+): Promise<AiInsightView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/insights/generate`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      schema: AiInsightViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function flagAiInsightInaccuracy(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+  input: { flagged: boolean; reason?: string },
+): Promise<AiInsightView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/insights/flag`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: input,
+      schema: AiInsightViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function applyAiFollowUpSuggestion(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  recordingId: string,
+  input: { suggestionIndex?: number; dueAt: string; overrideTitle?: string },
+): Promise<FollowUpView> {
+  const res = await apiRequest(
+    apiBaseUrl,
+    `/api/v1/recordings/${recordingId}/insights/apply-follow-up`,
+    {
+      method: "POST",
+      accessToken,
+      organizationId,
+      body: input,
+      schema: FollowUpViewSchema,
+    },
+  );
+  return res.data;
+}
+
+export async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }

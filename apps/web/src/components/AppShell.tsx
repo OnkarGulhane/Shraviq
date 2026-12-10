@@ -12,6 +12,7 @@ import {
   Contact,
   LayoutDashboard,
   LogOut,
+  Mic,
   PhoneCall,
   PlusCircle,
   Settings,
@@ -187,6 +188,13 @@ export function AppShell({
       label: "Reports",
       icon: BarChart3,
       visible: hasCapability("reports.read"),
+    },
+    {
+      href: "/recordings",
+      label: "Recordings",
+      icon: Mic,
+      visible:
+        hasCapability("recordings.read") || hasCapability("transcripts.read"),
     },
     {
       href: "/org/employees",

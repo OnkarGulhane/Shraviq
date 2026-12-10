@@ -4,19 +4,29 @@ import {
   addCallAmendment,
   addExcludedNumber,
   apiRequest,
+  applyAiFollowUpSuggestion,
   closeOpportunity,
+  completeRecordingUpload,
   createContact,
   createFollowUp,
   createPairingToken,
+  createRecordingUploadSession,
   exportCallLogsCsvBlob,
+  fetchAiInsightsForRecording,
   fetchCallEvents,
   fetchSummaryReport,
   fetchSystemHealth,
+  fetchTranscriptForRecording,
+  flagAiInsightInaccuracy,
+  generateAiInsights,
+  listRecordings,
   mergeContacts,
   refreshSession,
   reopenOpportunity,
   requestReportExport,
   revokeDevice,
+  startTranscriptionJob,
+  uploadRecordingBytes,
 } from "../api-client";
 
 describe("api-client", () => {
@@ -666,5 +676,256 @@ describe("api-client", () => {
       expect(queued.job.status).toBe("QUEUED");
       expect(queued.job.format).toBe("XLSX");
     }
+  });
+
+  it("handles Phase 6 recording upload sessions, listing, and verbatim transcripts", async () => {
+    const sampleRecording = {
+      id: "rec-1",
+      callEventId: "call-1",
+      ownerUserId: "emp-1",
+      ownerName: "Riya Rep",
+      sourceType: "USER_UPLOAD",
+      sourceDeviceId: null,
+      consentAttested: true,
+      consentNoticeSnapshot: "Consent confirmed",
+      status: "PENDING_UPLOAD",
+      originalFilename: "demo.wav",
+      contentType: "audio/wav",
+      sizeBytes: 16,
+      durationSeconds: 12,
+      checksumSha256: "a".repeat(64),
+      retentionState: "ACTIVE",
+      retainUntil: null,
+      callType: "INCOMING",
+      phoneNumber: "9876543210",
+      contactName: "Acme Lead",
+      callTimestamp: "2026-12-10T09:00:00Z",
+      latestTranscriptionJobId: null,
+      latestTranscriptionStatus: null,
+      transcriptAvailable: false,
+      aiScore: null,
+      aiInsightStatus: null,
+      createdAt: "2026-12-10T09:05:00Z",
+      updatedAt: "2026-12-10T09:05:00Z",
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            recording: sampleRecording,
+            uploadUrl: "/api/v1/recordings/rec-1/upload?token=tok1",
+            uploadToken: "tok1",
+            expiresAt: "2026-12-10T09:20:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ...sampleRecording, status: "AVAILABLE" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [{ ...sampleRecording, status: "AVAILABLE", transcriptAvailable: true }],
+            page: 0,
+            size: 20,
+            totalElements: 1,
+            totalPages: 1,
+            phoneMaskingApplied: false,
+            quota: {
+              usedBytes: 16,
+              quotaBytes: 1048576,
+              availableCount: 1,
+              recordingEnabled: true,
+              recordingConsentNotice: "Consent confirmed",
+              retentionDays: 180,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "job-1",
+            recordingId: "rec-1",
+            originalFilename: "demo.wav",
+            status: "QUEUED",
+            languageCode: "en",
+            provider: "mock",
+            modelVersion: null,
+            attemptCount: 0,
+            maxAttempts: 3,
+            reprocessOfJobId: null,
+            failureCategory: null,
+            failureMessage: null,
+            requestedByUserId: "emp-1",
+            requestedByName: "Riya Rep",
+            startedAt: null,
+            completedAt: null,
+            createdAt: "2026-12-10T09:06:00Z",
+            updatedAt: "2026-12-10T09:06:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "tr-1",
+            recordingId: "rec-1",
+            transcriptionJobId: "job-1",
+            transcriptText: "Rep: Hello demo",
+            segments: [{ startSeconds: 0.0, endSeconds: 2.5, speaker: "Rep", text: "Hello demo" }],
+            detectedLanguage: "en",
+            provider: "mock",
+            modelVersion: "mock-stt-v1",
+            confidenceScore: 0.95,
+            aiGenerated: false,
+            contentLabel: "VERBATIM_TRANSCRIPT",
+            createdAt: "2026-12-10T09:06:05Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const session = await createRecordingUploadSession("http://localhost:8080", "jwt", "org-1", {
+      callEventId: "call-1",
+      consentAttested: true,
+      filename: "demo.wav",
+      contentType: "audio/wav",
+      sizeBytes: 16,
+      checksumSha256: "a".repeat(64),
+    });
+    expect(session.recording.status).toBe("PENDING_UPLOAD");
+
+    await uploadRecordingBytes("http://localhost:8080", "jwt", "org-1", session.uploadUrl, new Uint8Array(16));
+    const completed = await completeRecordingUpload(
+      "http://localhost:8080",
+      "jwt",
+      "org-1",
+      "rec-1",
+      session.uploadToken,
+    );
+    expect(completed.status).toBe("AVAILABLE");
+
+    const page = await listRecordings("http://localhost:8080", "jwt", "org-1", { status: "AVAILABLE" });
+    expect(page.totalElements).toBe(1);
+
+    const job = await startTranscriptionJob("http://localhost:8080", "jwt", "org-1", "rec-1", {
+      languageCode: "en",
+    });
+    expect(job.status).toBe("QUEUED");
+
+    const transcript = await fetchTranscriptForRecording("http://localhost:8080", "jwt", "org-1", "rec-1");
+    expect(transcript.aiGenerated).toBe(false);
+    expect(transcript.contentLabel).toBe("VERBATIM_TRANSCRIPT");
+    expect(transcript.segments[0]?.text).toBe("Hello demo");
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it("supports Phase 7 AI insights retrieval, inaccuracy flagging, and human-approved follow-up creation", async () => {
+    const sampleInsight = {
+      id: "ins-1",
+      recordingId: "rec-1",
+      transcriptionJobId: "job-1",
+      transcriptId: "tr-1",
+      status: "COMPLETED",
+      summary: "Customer asked for enterprise annual pricing breakdown.",
+      conversationPurpose: "Commercial pricing qualification",
+      customerIntent: "High buying intent",
+      keyTopics: ["Pricing", "Annual contract"],
+      objections: ["Procurement timeline"],
+      commitments: ["Rep committed to send pricing today"],
+      suggestedNextSteps: ["Send enterprise pricing sheet"],
+      score: 88,
+      provider: "mock",
+      modelVersion: "mock-insights-v1",
+      promptTemplateVersion: "callos-insights-v1",
+      schemaVersion: "1.0",
+      validationPassed: true,
+      failureCategory: null,
+      failureMessage: null,
+      flaggedInaccurate: false,
+      flagReason: null,
+      flaggedAt: null,
+      aiGenerated: true,
+      contentLabel: "AI_GENERATED_INTERPRETATION",
+      createdAt: "2026-12-10T09:06:10Z",
+      updatedAt: "2026-12-10T09:06:10Z",
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(sampleInsight), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(sampleInsight), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ...sampleInsight,
+            flaggedInaccurate: true,
+            flagReason: "Wrong discount tier",
+            flaggedAt: "2026-12-10T09:07:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "fu-1",
+            contactId: "c-1",
+            contactName: "Acme Lead",
+            callEventId: "call-1",
+            ownerUserId: "emp-1",
+            ownerName: "Riya Rep",
+            title: "Send enterprise pricing sheet",
+            notes: "Human-approved from AI Call Insights",
+            dueAt: "2026-12-11T10:00:00Z",
+            status: "PENDING",
+            overdue: false,
+            completedAt: null,
+            createdAt: "2026-12-10T09:08:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const fetched = await fetchAiInsightsForRecording("http://localhost:8080", "jwt", "org-1", "rec-1");
+    expect(fetched.aiGenerated).toBe(true);
+    expect(fetched.contentLabel).toBe("AI_GENERATED_INTERPRETATION");
+    expect(fetched.score).toBe(88);
+
+    const generated = await generateAiInsights("http://localhost:8080", "jwt", "org-1", "rec-1");
+    expect(generated.status).toBe("COMPLETED");
+
+    const flagged = await flagAiInsightInaccuracy("http://localhost:8080", "jwt", "org-1", "rec-1", {
+      flagged: true,
+      reason: "Wrong discount tier",
+    });
+    expect(flagged.flaggedInaccurate).toBe(true);
+
+    const createdFollowUp = await applyAiFollowUpSuggestion("http://localhost:8080", "jwt", "org-1", "rec-1", {
+      suggestionIndex: 0,
+      dueAt: "2026-12-11T10:00:00Z",
+    });
+    expect(createdFollowUp.title).toBe("Send enterprise pricing sheet");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

@@ -1,0 +1,1363 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import {
+  type AiInsightView,
+  ApiClientError,
+  type QuotaSummaryView,
+  type RecordingSourceType,
+  type RecordingStatus,
+  type RecordingView,
+  type TranscriptView,
+  type TranscriptionJobView,
+  applyAiFollowUpSuggestion,
+  cancelTranscriptionJob,
+  completeRecordingUpload,
+  computeSha256Hex,
+  createRecordingUploadSession,
+  deleteRecording,
+  fetchAiInsightsForRecording,
+  fetchRecordingPlaybackBlob,
+  fetchTranscriptForRecording,
+  flagAiInsightInaccuracy,
+  generateAiInsights,
+  listRecordings,
+  listTranscriptionJobs,
+  processPendingTranscriptions,
+  retryTranscriptionJob,
+  startTranscriptionJob,
+  updateRecordingRetention,
+  uploadRecordingBytes,
+} from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { formatDuration, formatInOrgTimezone } from "@/lib/format";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export default function RecordingsPage() {
+  const { apiBaseUrl, accessToken, user, hasCapability } = useAuth();
+  const orgId = user?.activeOrganizationId ?? null;
+  const activeOrg = user?.memberships.find((m) => m.organizationId === orgId);
+  const orgTimezone = activeOrg?.timezone ?? "Asia/Kolkata";
+
+  const canReadRecordings =
+    hasCapability("recordings.read") || hasCapability("transcripts.read");
+  const canPlayRecordings = hasCapability("recordings.play");
+  const canDeleteRecordings = hasCapability("recordings.delete");
+  const canCreateTranscripts = hasCapability("transcripts.create");
+  const canReadTranscripts = hasCapability("transcripts.read");
+  const canManageFollowUps = hasCapability("followups.manage");
+
+  const [recordings, setRecordings] = useState<RecordingView[]>([]);
+  const [jobs, setJobs] = useState<TranscriptionJobView[]>([]);
+  const [quota, setQuota] = useState<QuotaSummaryView | null>(null);
+  const [totalElements, setTotalElements] = useState(0);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<RecordingStatus | "">("");
+  const [callEventFilter, setCallEventFilter] = useState("");
+  const [maskingApplied, setMaskingApplied] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Upload form state (REC-001..006, TBD-004)
+  const [showUploadPanel, setShowUploadPanel] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadCallId, setUploadCallId] = useState("");
+  const [uploadSource, setUploadSource] =
+    useState<RecordingSourceType>("USER_UPLOAD");
+  const [uploadDurationSec, setUploadDurationSec] = useState("");
+  const [consentAttested, setConsentAttested] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  // Authorized audio playback state (REC-007, REC-010)
+  const [playingRecording, setPlayingRecording] = useState<RecordingView | null>(
+    null,
+  );
+  const [playbackObjectUrl, setPlaybackObjectUrl] = useState<string | null>(
+    null,
+  );
+  const [playbackLoadingId, setPlaybackLoadingId] = useState<string | null>(
+    null,
+  );
+  const playbackUrlRef = useRef<string | null>(null);
+
+  // Transcript viewer drawer (AI-006, AI-009)
+  const [viewingTranscript, setViewingTranscript] =
+    useState<TranscriptView | null>(null);
+  const [loadingTranscriptId, setLoadingTranscriptId] = useState<string | null>(
+    null,
+  );
+
+  // Isolated AI Insights drawer (AI-010..017, ASEC-006)
+  const [insightsRecordingId, setInsightsRecordingId] = useState<string | null>(
+    null,
+  );
+  const [viewingInsights, setViewingInsights] = useState<AiInsightView | null>(
+    null,
+  );
+  const [loadingInsightsId, setLoadingInsightsId] = useState<string | null>(
+    null,
+  );
+  const [generatingInsights, setGeneratingInsights] = useState(false);
+  const [flagReason, setFlagReason] = useState("");
+  const [flaggingInsight, setFlaggingInsight] = useState(false);
+  const [approvingStepIndex, setApprovingStepIndex] = useState<number | null>(
+    null,
+  );
+  const [approveDueAt, setApproveDueAt] = useState(() => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    tomorrow.setMinutes(0, 0, 0);
+    return tomorrow.toISOString().slice(0, 16);
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const qp = new URLSearchParams(window.location.search).get("callEventId");
+    if (qp) {
+      setCallEventFilter(qp);
+      setUploadCallId(qp);
+      setShowUploadPanel(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (playbackUrlRef.current) {
+        URL.revokeObjectURL(playbackUrlRef.current);
+      }
+    };
+  }, []);
+
+  const loadWorkspace = useCallback(async () => {
+    if (!accessToken || !orgId || !canReadRecordings) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const [recPage, jobList] = await Promise.all([
+        listRecordings(apiBaseUrl, accessToken, orgId, {
+          status: statusFilter || undefined,
+          callEventId: callEventFilter.trim() || undefined,
+          page,
+          size: 20,
+        }),
+        canReadTranscripts
+          ? listTranscriptionJobs(apiBaseUrl, accessToken, orgId)
+          : Promise.resolve([]),
+      ]);
+      setRecordings(recPage.items);
+      setQuota(recPage.quota);
+      setTotalElements(recPage.totalElements);
+      setTotalPages(recPage.totalPages);
+      setMaskingApplied(recPage.phoneMaskingApplied);
+      setJobs(jobList);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to load call recordings workspace",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    accessToken,
+    apiBaseUrl,
+    callEventFilter,
+    canReadRecordings,
+    canReadTranscripts,
+    orgId,
+    page,
+    statusFilter,
+  ]);
+
+  useEffect(() => {
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  const handleUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !orgId || !selectedFile) return;
+    setUploading(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const buffer = await selectedFile.arrayBuffer();
+      const checksumSha256 = await computeSha256Hex(buffer);
+      const declaredType = selectedFile.type || "audio/wav";
+      const parsedDuration =
+        uploadDurationSec.trim() !== "" ? Number(uploadDurationSec) : undefined;
+
+      const session = await createRecordingUploadSession(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        {
+          callEventId: uploadCallId.trim() || undefined,
+          sourceType: uploadSource,
+          consentAttested,
+          filename: selectedFile.name,
+          contentType: declaredType,
+          sizeBytes: selectedFile.size,
+          durationSeconds:
+            parsedDuration !== undefined && !Number.isNaN(parsedDuration)
+              ? parsedDuration
+              : undefined,
+          checksumSha256,
+        },
+      );
+
+      await uploadRecordingBytes(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        session.uploadUrl,
+        buffer,
+      );
+
+      const completed = await completeRecordingUpload(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        session.recording.id,
+        session.uploadToken,
+      );
+
+      setFeedback(
+        `Recording "${completed.originalFilename}" verified and stored cleanly.`,
+      );
+      setSelectedFile(null);
+      setUploadDurationSec("");
+      setConsentAttested(false);
+      setShowUploadPanel(false);
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to upload and verify call recording",
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handlePlayRecording = async (rec: RecordingView) => {
+    if (!accessToken || !orgId) return;
+    setPlaybackLoadingId(rec.id);
+    setError(null);
+    try {
+      const streamed = await fetchRecordingPlaybackBlob(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        rec.id,
+      );
+      if (playbackUrlRef.current) {
+        URL.revokeObjectURL(playbackUrlRef.current);
+      }
+      const nextUrl = URL.createObjectURL(streamed.blob);
+      playbackUrlRef.current = nextUrl;
+      setPlaybackObjectUrl(nextUrl);
+      setPlayingRecording(rec);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to play audio recording",
+      );
+    } finally {
+      setPlaybackLoadingId(null);
+    }
+  };
+
+  const handleStartTranscription = async (
+    rec: RecordingView,
+    reprocess = false,
+  ) => {
+    if (!accessToken || !orgId) return;
+    setError(null);
+    setFeedback(null);
+    try {
+      const job = await startTranscriptionJob(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        rec.id,
+        { languageCode: "en", reprocess },
+      );
+      setFeedback(
+        `Transcription job queued (${job.provider} • ${job.status}) for ${rec.originalFilename}.`,
+      );
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to queue transcription job",
+      );
+    }
+  };
+
+  const handleProcessPending = async () => {
+    if (!accessToken || !orgId) return;
+    setError(null);
+    setFeedback(null);
+    try {
+      await processPendingTranscriptions(apiBaseUrl, accessToken, orgId);
+      setFeedback("Pending transcription jobs processed.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to process transcription queue",
+      );
+    }
+  };
+
+  const handleRetryJob = async (jobId: string) => {
+    if (!accessToken || !orgId) return;
+    setError(null);
+    try {
+      await retryTranscriptionJob(apiBaseUrl, accessToken, orgId, jobId);
+      setFeedback("Failed transcription job re-queued for retry.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Unable to retry job",
+      );
+    }
+  };
+
+  const handleCancelJob = async (jobId: string) => {
+    if (!accessToken || !orgId) return;
+    setError(null);
+    try {
+      await cancelTranscriptionJob(apiBaseUrl, accessToken, orgId, jobId);
+      setFeedback("Queued transcription job cancelled.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Unable to cancel job",
+      );
+    }
+  };
+
+  const handleViewTranscript = async (recordingId: string) => {
+    if (!accessToken || !orgId) return;
+    setLoadingTranscriptId(recordingId);
+    setError(null);
+    try {
+      const transcript = await fetchTranscriptForRecording(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        recordingId,
+      );
+      setViewingTranscript(transcript);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to load transcript",
+      );
+    } finally {
+      setLoadingTranscriptId(null);
+    }
+  };
+
+  const handleViewAiInsights = async (recordingId: string) => {
+    if (!accessToken || !orgId) return;
+    setLoadingInsightsId(recordingId);
+    setInsightsRecordingId(recordingId);
+    setError(null);
+    setFlagReason("");
+    setApprovingStepIndex(null);
+    try {
+      const insight = await fetchAiInsightsForRecording(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        recordingId,
+      );
+      setViewingInsights(insight);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 404) {
+        setViewingInsights(null);
+      } else {
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Unable to load AI insights",
+        );
+      }
+    } finally {
+      setLoadingInsightsId(null);
+    }
+  };
+
+  const handleGenerateInsights = async (recordingId: string) => {
+    if (!accessToken || !orgId) return;
+    setGeneratingInsights(true);
+    setError(null);
+    try {
+      const generated = await generateAiInsights(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        recordingId,
+      );
+      setViewingInsights(generated);
+      setFeedback("AI insights generated and schema-validated.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to generate AI insights",
+      );
+    } finally {
+      setGeneratingInsights(false);
+    }
+  };
+
+  const handleToggleFlagInaccuracy = async (flagged: boolean) => {
+    if (!accessToken || !orgId || !viewingInsights) return;
+    setFlaggingInsight(true);
+    setError(null);
+    try {
+      const updated = await flagAiInsightInaccuracy(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        viewingInsights.recordingId,
+        { flagged, reason: flagged ? flagReason.trim() || undefined : undefined },
+      );
+      setViewingInsights(updated);
+      setFeedback(
+        flagged
+          ? "AI insights flagged as inaccurate for review."
+          : "Inaccuracy flag cleared.",
+      );
+      if (!flagged) setFlagReason("");
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to update AI insight flag",
+      );
+    } finally {
+      setFlaggingInsight(false);
+    }
+  };
+
+  const handleApproveFollowUpSuggestion = async (suggestionIndex: number) => {
+    if (!accessToken || !orgId || !viewingInsights) return;
+    setApprovingStepIndex(suggestionIndex);
+    setError(null);
+    try {
+      const dueIso = approveDueAt
+        ? new Date(approveDueAt).toISOString()
+        : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const created = await applyAiFollowUpSuggestion(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        viewingInsights.recordingId,
+        { suggestionIndex, dueAt: dueIso },
+      );
+      setFeedback(
+        `Follow-up "${created.title}" created after explicit human approval.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to create CRM follow-up from suggestion",
+      );
+    } finally {
+      setApprovingStepIndex(null);
+    }
+  };
+
+  const handleToggleLegalHold = async (rec: RecordingView) => {
+    if (!accessToken || !orgId) return;
+    setError(null);
+    const nextState =
+      rec.retentionState === "LEGAL_HOLD" ? "ACTIVE" : "LEGAL_HOLD";
+    try {
+      await updateRecordingRetention(apiBaseUrl, accessToken, orgId, rec.id, {
+        retentionState: nextState,
+      });
+      setFeedback(
+        `Updated retention for ${rec.originalFilename} to ${nextState}.`,
+      );
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to update retention hold",
+      );
+    }
+  };
+
+  const handleDeleteRecording = async (rec: RecordingView) => {
+    if (!accessToken || !orgId) return;
+    setError(null);
+    try {
+      await deleteRecording(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        rec.id,
+        "Purged from Recordings workspace",
+      );
+      setFeedback(`Deleted recording "${rec.originalFilename}" from private storage.`);
+      if (playingRecording?.id === rec.id) {
+        setPlayingRecording(null);
+        setPlaybackObjectUrl(null);
+      }
+      if (viewingTranscript?.recordingId === rec.id) {
+        setViewingTranscript(null);
+      }
+      await loadWorkspace();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to delete recording",
+      );
+    }
+  };
+
+  if (!canReadRecordings) {
+    return (
+      <AppShell>
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900"
+        >
+          Permission Denied: Your role does not include Recordings or
+          Transcripts access.
+        </div>
+      </AppShell>
+    );
+  }
+
+  const quotaPct = quota && quota.quotaBytes > 0
+    ? Math.min(100, Math.round((quota.usedBytes / quota.quotaBytes) * 100))
+    : 0;
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              Recordings &amp; Transcribe
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Private audio storage, consent attestation, short-lived playback,
+              and asynchronous speech-to-text transcripts (Timezone:{" "}
+              <strong>{orgTimezone}</strong>
+              {maskingApplied ? " • Phone Masking Active" : ""}).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateTranscripts && (
+              <button
+                type="button"
+                onClick={() => void handleProcessPending()}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Process Queue
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowUploadPanel((prev) => !prev)}
+              className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+            >
+              {showUploadPanel ? "Hide Upload Panel" : "Upload Audio Recording"}
+            </button>
+          </div>
+        </div>
+
+        {quota && (
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-4">
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                Available Recordings
+              </p>
+              <p className="mt-1 text-lg font-bold text-slate-900">
+                {quota.availableCount}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                Storage Quota Used
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {formatBytes(quota.usedBytes)} / {formatBytes(quota.quotaBytes)}{" "}
+                ({quotaPct}%)
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                Default Retention
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {quota.retentionDays} days
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                Recording Policy
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {quota.recordingEnabled ? "Enabled" : "Disabled"}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {feedback && (
+          <div
+            role="status"
+            className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900"
+          >
+            {feedback}
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900"
+          >
+            {error}
+          </div>
+        )}
+
+        {showUploadPanel && (
+          <form
+            onSubmit={(e) => void handleUploadSubmit(e)}
+            className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+          >
+            <h2 className="text-sm font-semibold text-slate-900">
+              Upload Private Call Recording (REC-001..006)
+            </h2>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <strong>Organization Consent Disclosure (TBD-004):</strong>{" "}
+              {quota?.recordingConsentNotice ??
+                "By uploading or attaching call audio, you confirm required participant notice and consent."}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="rec-file"
+                  className="block text-xs font-medium text-slate-600"
+                >
+                  Audio File (.wav, .mp3, .m4a, .ogg, .webm, .aac)
+                </label>
+                <input
+                  id="rec-file"
+                  type="file"
+                  accept="audio/*,.wav,.mp3,.m4a,.mp4,.ogg,.webm,.aac"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                  className="mt-1 block w-full text-xs text-slate-700"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="rec-call-id"
+                  className="block text-xs font-medium text-slate-600"
+                >
+                  Linked Call Event ID (Optional)
+                </label>
+                <input
+                  id="rec-call-id"
+                  type="text"
+                  placeholder="UUID of Call Event"
+                  value={uploadCallId}
+                  onChange={(e) => setUploadCallId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="rec-source"
+                    className="block text-xs font-medium text-slate-600"
+                  >
+                    Source
+                  </label>
+                  <select
+                    id="rec-source"
+                    value={uploadSource}
+                    onChange={(e) =>
+                      setUploadSource(e.target.value as RecordingSourceType)
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900"
+                  >
+                    <option value="USER_UPLOAD">User Upload</option>
+                    {hasCapability("settings.manage") && (
+                      <option value="ADMIN_IMPORT">Admin Import</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="rec-duration"
+                    className="block text-xs font-medium text-slate-600"
+                  >
+                    Duration (sec)
+                  </label>
+                  <input
+                    id="rec-duration"
+                    type="number"
+                    min={0}
+                    max={86400}
+                    placeholder="e.g. 95"
+                    value={uploadDurationSec}
+                    onChange={(e) => setUploadDurationSec(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <label className="flex items-center gap-2 text-xs text-slate-800">
+                <input
+                  id="rec-consent-check"
+                  type="checkbox"
+                  checked={consentAttested}
+                  onChange={(e) => setConsentAttested(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300"
+                />
+                <span>
+                  I attest that required participant recording notice &amp; consent
+                  have been obtained.
+                </span>
+              </label>
+              <button
+                type="submit"
+                disabled={uploading || !selectedFile || !consentAttested}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {uploading ? "Uploading & Verifying..." : "Upload Audio"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {playingRecording && playbackObjectUrl && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-900 px-4 py-3 text-white">
+            <div className="text-xs">
+              <p className="font-semibold">{playingRecording.originalFilename}</p>
+              <p className="text-slate-300">
+                Owner: {playingRecording.ownerName} • Short-lived authorized stream
+              </p>
+            </div>
+            <audio
+              controls
+              src={playbackObjectUrl}
+              aria-label={`Audio player for ${playingRecording.originalFilename}`}
+              className="h-9 max-w-md flex-1"
+            />
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div>
+            <label
+              htmlFor="filter-rec-status"
+              className="block text-xs font-medium text-slate-600"
+            >
+              Status
+            </label>
+            <select
+              id="filter-rec-status"
+              value={statusFilter}
+              onChange={(e) => {
+                setPage(0);
+                setStatusFilter(e.target.value as RecordingStatus | "");
+              }}
+              className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Active (Available &amp; Pending)</option>
+              <option value="AVAILABLE">AVAILABLE</option>
+              <option value="PENDING_UPLOAD">PENDING_UPLOAD</option>
+              <option value="DELETED">DELETED</option>
+            </select>
+          </div>
+          <div className="min-w-64 flex-1">
+            <label
+              htmlFor="filter-call-id"
+              className="block text-xs font-medium text-slate-600"
+            >
+              Filter by Linked Call Event ID
+            </label>
+            <input
+              id="filter-call-id"
+              type="text"
+              placeholder="Optional Call Event UUID"
+              value={callEventFilter}
+              onChange={(e) => {
+                setPage(0);
+                setCallEventFilter(e.target.value);
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
+            <div role="status" className="p-6 text-sm text-slate-600">
+              Loading recordings &amp; transcription jobs...
+            </div>
+          ) : recordings.length === 0 ? (
+            <div className="p-6 text-sm text-slate-600">
+              No recordings match the current filter. Upload an audio recording to
+              begin playback &amp; transcription.
+            </div>
+          ) : (
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 font-semibold text-slate-700">
+                <tr>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Phone / Contact</th>
+                  <th className="px-4 py-3">Audio File</th>
+                  <th className="px-4 py-3">Duration / Size</th>
+                  <th className="px-4 py-3">Status &amp; Hold</th>
+                  <th className="px-4 py-3">Transcription</th>
+                  <th className="px-4 py-3">AI Score</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {recordings.map((rec) => {
+                  const latestJob = jobs.find((j) => j.recordingId === rec.id);
+                  const txStatus =
+                    latestJob?.status ?? rec.latestTranscriptionStatus ?? "NOT_STARTED";
+                  return (
+                    <tr key={rec.id} className="hover:bg-slate-50">
+                      <td className="whitespace-nowrap px-4 py-3">
+                        {formatInOrgTimezone(rec.createdAt, orgTimezone)}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-slate-900">
+                        {rec.ownerName}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-mono">{rec.phoneNumber ?? "—"}</div>
+                        {rec.contactName && (
+                          <div className="text-slate-500">{rec.contactName}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">
+                          {rec.originalFilename}
+                        </div>
+                        <div className="text-slate-500">
+                          {rec.sourceType} • {rec.contentType}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono">
+                        <div>{formatDuration(rec.durationSeconds)}</div>
+                        <div className="text-slate-500">
+                          {formatBytes(rec.sizeBytes)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-block rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-800">
+                          {rec.status}
+                        </span>
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          {rec.retentionState}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-block rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-800">
+                          {txStatus}
+                        </span>
+                        {latestJob?.failureMessage && (
+                          <p className="mt-1 max-w-44 truncate text-[11px] text-red-700">
+                            {latestJob.failureMessage}
+                          </p>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono">
+                        {rec.aiScore !== null ? (
+                          <span className="inline-block rounded bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
+                            {rec.aiScore}/100
+                          </span>
+                        ) : rec.aiInsightStatus ? (
+                          <span className="text-[11px] text-slate-500">
+                            {rec.aiInsightStatus}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          {canPlayRecordings && rec.status === "AVAILABLE" && (
+                            <button
+                              type="button"
+                              disabled={playbackLoadingId === rec.id}
+                              onClick={() => void handlePlayRecording(rec)}
+                              className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              {playbackLoadingId === rec.id ? "..." : "Play"}
+                            </button>
+                          )}
+
+                          {canCreateTranscripts &&
+                            rec.status === "AVAILABLE" &&
+                            txStatus !== "PENDING" &&
+                            txStatus !== "QUEUED" &&
+                            txStatus !== "PROCESSING" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleStartTranscription(
+                                    rec,
+                                    txStatus === "COMPLETED" ||
+                                      txStatus === "NO_VOICE",
+                                  )
+                                }
+                                className="rounded bg-amber-400 px-2 py-1 font-semibold text-slate-950 hover:bg-amber-300"
+                              >
+                                {txStatus === "COMPLETED" || txStatus === "NO_VOICE"
+                                  ? "Reprocess"
+                                  : "Transcribe"}
+                              </button>
+                            )}
+
+                          {canCreateTranscripts &&
+                            latestJob &&
+                            latestJob.status === "FAILED" && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRetryJob(latestJob.id)}
+                                className="rounded border border-amber-400 px-2 py-1 font-medium text-amber-900 hover:bg-amber-50"
+                              >
+                                Retry
+                              </button>
+                            )}
+
+                          {canCreateTranscripts &&
+                            latestJob &&
+                            (latestJob.status === "PENDING" ||
+                              latestJob.status === "QUEUED") && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCancelJob(latestJob.id)}
+                                className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-slate-100"
+                              >
+                                Cancel
+                              </button>
+                            )}
+
+                          {canReadTranscripts && rec.transcriptAvailable && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={loadingTranscriptId === rec.id}
+                                onClick={() => void handleViewTranscript(rec.id)}
+                                className="rounded bg-slate-900 px-2 py-1 font-medium text-white hover:bg-slate-800"
+                              >
+                                View Transcript
+                              </button>
+                              <button
+                                type="button"
+                                disabled={loadingInsightsId === rec.id}
+                                onClick={() => void handleViewAiInsights(rec.id)}
+                                className="rounded bg-indigo-600 px-2 py-1 font-medium text-white hover:bg-indigo-500"
+                              >
+                                {loadingInsightsId === rec.id
+                                  ? "..."
+                                  : "AI Insights"}
+                              </button>
+                            </>
+                          )}
+
+                          {canDeleteRecordings && rec.status === "AVAILABLE" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleLegalHold(rec)}
+                                className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                {rec.retentionState === "LEGAL_HOLD"
+                                  ? "Release Hold"
+                                  : "Legal Hold"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteRecording(rec)}
+                                className="rounded border border-red-300 px-2 py-1 font-medium text-red-700 hover:bg-red-50"
+                              >
+                                Delete
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Page {page + 1} of {totalPages} ({totalElements} recordings)
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={page + 1 >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+
+        {viewingTranscript && (
+          <section
+            aria-label="Transcript viewer"
+            className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Call Transcript
+                  </h2>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                    {viewingTranscript.contentLabel} (Raw Speech — Not AI Summary)
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Provider: <strong>{viewingTranscript.provider}</strong> • Model:{" "}
+                  <code>{viewingTranscript.modelVersion}</code> • Language:{" "}
+                  <strong>{viewingTranscript.detectedLanguage}</strong>
+                  {viewingTranscript.confidenceScore !== null &&
+                    ` • Confidence: ${(viewingTranscript.confidenceScore * 100).toFixed(0)}%`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingTranscript(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Close Transcript
+              </button>
+            </div>
+
+            {viewingTranscript.segments.length > 0 ? (
+              <ul className="space-y-2 text-sm">
+                {viewingTranscript.segments.map((seg, idx) => (
+                  <li
+                    key={`${seg.startSeconds}-${idx}`}
+                    className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <span className="font-semibold text-slate-800">
+                        {seg.speaker}
+                      </span>
+                      <span className="font-mono">
+                        {seg.startSeconds.toFixed(1)}s – {seg.endSeconds.toFixed(1)}s
+                      </span>
+                    </div>
+                    <p className="mt-1 text-slate-800">{seg.text}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <pre className="whitespace-pre-wrap rounded-lg bg-slate-50 p-4 text-sm text-slate-800">
+                {viewingTranscript.transcriptText}
+              </pre>
+            )}
+          </section>
+        )}
+
+        {insightsRecordingId && (
+          <section
+            aria-label="AI Call Insights"
+            className="space-y-4 rounded-xl border border-indigo-200 bg-white p-6 shadow-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900">
+                    AI Call Insights
+                  </h2>
+                  <span className="rounded bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                    {viewingInsights?.contentLabel ?? "AI_GENERATED_INTERPRETATION"} (AI-Generated — Verify Before Acting)
+                  </span>
+                  {viewingInsights?.flaggedInaccurate && (
+                    <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                      Flagged Inaccurate
+                    </span>
+                  )}
+                </div>
+                {viewingInsights && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Provider: <strong>{viewingInsights.provider}</strong> • Model:{" "}
+                    <code>{viewingInsights.modelVersion}</code> • Prompt:{" "}
+                    <code>{viewingInsights.promptTemplateVersion}</code> • Schema{" "}
+                    <code>{viewingInsights.schemaVersion}</code>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canCreateTranscripts && (
+                  <button
+                    type="button"
+                    disabled={generatingInsights}
+                    onClick={() =>
+                      void handleGenerateInsights(insightsRecordingId)
+                    }
+                    className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    {generatingInsights
+                      ? "Generating..."
+                      : viewingInsights
+                        ? "Regenerate Insights"
+                        : "Generate AI Insights"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInsightsRecordingId(null);
+                    setViewingInsights(null);
+                  }}
+                  className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Close Insights
+                </button>
+              </div>
+            </div>
+
+            {!viewingInsights ? (
+              <p className="rounded-lg bg-slate-50 p-4 text-xs text-slate-600">
+                No AI insights recorded for this call yet. Click Generate AI
+                Insights to run schema-validated extraction.
+              </p>
+            ) : viewingInsights.status === "FAILED" ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                <strong>AI extraction failed cleanly:</strong>{" "}
+                {viewingInsights.failureMessage ??
+                  viewingInsights.failureCategory ??
+                  "Model output did not pass schema validation"}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3 md:col-span-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Summary
+                    </h3>
+                    <p className="mt-1 text-sm text-slate-800">
+                      {viewingInsights.summary}
+                    </p>
+                    <p className="mt-2 text-xs text-slate-600">
+                      <strong>Purpose:</strong>{" "}
+                      {viewingInsights.conversationPurpose ?? "—"} •{" "}
+                      <strong>Intent:</strong>{" "}
+                      {viewingInsights.customerIntent ?? "—"}
+                    </p>
+                  </div>
+                  <div className="flex flex-col justify-center rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-center">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
+                      Call Quality Score
+                    </span>
+                    <span className="mt-1 text-3xl font-extrabold text-indigo-950">
+                      {viewingInsights.score !== null
+                        ? `${viewingInsights.score}/100`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Key Topics
+                    </h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-700">
+                      {viewingInsights.keyTopics.length > 0 ? (
+                        viewingInsights.keyTopics.map((topic, idx) => (
+                          <li key={idx}>{topic}</li>
+                        ))
+                      ) : (
+                        <li className="list-none pl-0 text-slate-400">
+                          None detected
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Objections Raised
+                    </h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-700">
+                      {viewingInsights.objections.length > 0 ? (
+                        viewingInsights.objections.map((obj, idx) => (
+                          <li key={idx}>{obj}</li>
+                        ))
+                      ) : (
+                        <li className="list-none pl-0 text-slate-400">
+                          None detected
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Commitments
+                    </h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-700">
+                      {viewingInsights.commitments.length > 0 ? (
+                        viewingInsights.commitments.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))
+                      ) : (
+                        <li className="list-none pl-0 text-slate-400">
+                          None detected
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                        Suggested Next Steps (Human Approval Required)
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        AI suggestions never modify CRM records automatically.
+                      </p>
+                    </div>
+                    {canManageFollowUps && (
+                      <label className="flex items-center gap-2 text-xs text-slate-700">
+                        <span>Follow-up Due:</span>
+                        <input
+                          type="datetime-local"
+                          value={approveDueAt}
+                          onChange={(e) => setApproveDueAt(e.target.value)}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <ul className="mt-3 space-y-2">
+                    {viewingInsights.suggestedNextSteps.map((step, idx) => (
+                      <li
+                        key={idx}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-xs"
+                      >
+                        <span className="text-slate-800">{step}</span>
+                        {canManageFollowUps && viewingInsights.validationPassed && (
+                          <button
+                            type="button"
+                            disabled={approvingStepIndex === idx}
+                            onClick={() =>
+                              void handleApproveFollowUpSuggestion(idx)
+                            }
+                            className="rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            {approvingStepIndex === idx
+                              ? "Creating..."
+                              : "Approve & Create Follow-up"}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+                  {viewingInsights.flaggedInaccurate ? (
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-red-800">
+                      <span>
+                        Flagged inaccurate
+                        {viewingInsights.flagReason
+                          ? `: "${viewingInsights.flagReason}"`
+                          : "."}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={flaggingInsight}
+                        onClick={() => void handleToggleFlagInaccuracy(false)}
+                        className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Clear Flag
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={flagReason}
+                        onChange={(e) => setFlagReason(e.target.value)}
+                        placeholder="Optional inaccuracy note..."
+                        aria-label="Inaccuracy reason"
+                        className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={flaggingInsight}
+                        onClick={() => void handleToggleFlagInaccuracy(true)}
+                        className="rounded border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                      >
+                        Flag Inaccuracy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </AppShell>
+  );
+}

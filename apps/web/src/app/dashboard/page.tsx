@@ -74,6 +74,13 @@ export default function DashboardPage() {
                   </Link>
                 </li>
               )}
+              {(hasCapability("recordings.read") || hasCapability("transcripts.read")) && (
+                <li>
+                  <Link href="/recordings" className="text-slate-700 underline hover:text-slate-900">
+                    Manage Call Recordings &amp; Transcripts
+                  </Link>
+                </li>
+              )}
               {(hasCapability("devices.manage") || hasCapability("calls.read.own")) && (
                 <li>
                   <Link href="/org/devices" className="text-slate-700 underline hover:text-slate-900">

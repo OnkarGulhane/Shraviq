@@ -925,9 +925,21 @@ export default function CallLogsPage() {
                   <div>
                     <dt className="text-xs text-slate-500">Recording</dt>
                     <dd className="text-slate-800">
-                      {selectedCall.recordingAvailable
-                        ? "Available (Playback in Phase 6)"
-                        : "Unavailable (Metadata Only)"}
+                      {selectedCall.recordingAvailable ? (
+                        <a
+                          href={`/recordings?callEventId=${selectedCall.id}`}
+                          className="font-medium text-slate-900 underline"
+                        >
+                          Available — Open Playback &amp; Transcript
+                        </a>
+                      ) : (
+                        <a
+                          href={`/recordings?callEventId=${selectedCall.id}`}
+                          className="text-slate-600 underline hover:text-slate-900"
+                        >
+                          Unavailable — Upload Audio
+                        </a>
+                      )}
                     </dd>
                   </div>
                 </dl>
