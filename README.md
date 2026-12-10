@@ -32,6 +32,7 @@ callos/
 
 - **Java 21 LTS** (`java -version`)
 - **Apache Maven 3.9+** (or cached wrapper)
+- **Python 3.12+** (FastAPI `services/ai-service`)
 - **Node.js 22+ / 24+** and **npm 10+**
 - **Android SDK 35 + Gradle 8.10.2** (required to compile/test `apps/android`; verified in GitHub Actions `android` job)
 - **Docker & Docker Compose** (optional locally for PostgreSQL container; H2 PostgreSQL-compatibility mode runs automated unit/integration tests without Docker)
@@ -59,7 +60,7 @@ cd services/api
 mvn verify
 mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
-Phase 1–5 endpoints (`http://localhost:8080`):
+Phase 1–7 endpoints (`http://localhost:8080`):
 - Liveness / Readiness: `GET /actuator/health/liveness`, `GET /actuator/health/readiness`
 - API Health / Info: `GET /api/v1/system/health`, `GET /api/v1/system/info`
 - Auth & Sessions: `/api/v1/auth/{register,login,refresh,logout,switch-organization,me,password/*}`
@@ -67,10 +68,12 @@ Phase 1–5 endpoints (`http://localhost:8080`):
 - Devices & Call Events: `/api/v1/devices/{pairing-tokens,pair,sync-status,{id}/revoke}`, `/api/v1/call-events/{sync,export,{id},{id}/amendments,{id}/contact,{id}/lead-status,{id}/notes}`
 - CRM & Deals: `/api/v1/contacts/**`, `/api/v1/lead-statuses/**`, `/api/v1/follow-ups/**`, `/api/v1/opportunities/**`
 - Reports & Exports (Phase 5): `/api/v1/reports/{summary,call-history,excluded-numbers}`, `GET /api/v1/exports`, `/api/v1/exports/{reports,{id},{id}/download-url,{id}/download,process-pending}`
+- Recordings & Transcription (Phase 6): `/api/v1/recordings/{upload-session,quota,{id},{id}/upload,{id}/complete,{id}/playback-url,{id}/stream,{id}/retention,{id}/transcription-jobs,{id}/transcript}`, `/api/v1/transcription-jobs/{,{id},{id}/retry,{id}/cancel,process-pending}`
+- AI Call Insights (Phase 7): `/api/v1/recordings/{id}/insights/{,generate,flag,apply-follow-up}`
 - Swagger UI (local/dev only): `http://localhost:8080/swagger-ui.html`
 
 ### 4. Frontend (`apps/web`)
-Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes Phase 5 `/reports` workspace):
+Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes Phase 5 `/reports` and Phase 6 `/recordings` workspaces):
 ```bash
 cd apps/web
 npm install
@@ -87,6 +90,15 @@ Requires Android SDK Platform 35 and Gradle 8.10.2:
 ```bash
 cd apps/android
 gradle testDebugUnitTest
+```
+
+### 6. AI Insights Microservice (`services/ai-service`)
+FastAPI service providing isolated prompt fencing, strict Pydantic schema validation, and OpenAI / mock LLM adapters (`ADR-012`):
+```bash
+cd services/ai-service
+pip install -r requirements.txt
+pytest -v
+uvicorn app.main:app --host 0.0.0.0 --port 8001
 ```
 
 ---

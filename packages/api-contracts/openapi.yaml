@@ -1,15 +1,18 @@
 openapi: 3.1.0
 info:
   title: CallOS Platform API
-  version: 0.5.0-phase5
+  version: 0.7.0-phase7
   description: >
     Versioned REST API contract (`/api/v1`) for the AI-Powered Call Management &
     Conversation Intelligence Platform. Covers Phase 1 system health/info, Phase 2
     identity, sessions, organizations, teams, RBAC memberships, invitations,
     settings, and audit logs, Phase 3 Android device enrollment, offline call sync,
     RBAC Call Logs, masking, export, and amendments, Phase 4 CRM Contacts,
-    Lead Statuses, Notes, Follow-ups, and Opportunities/Deals, and Phase 5
-    Analytics Reports, Excluded Phone Numbers, and Sync/Async CSV/XLSX Exports.
+    Lead Statuses, Notes, Follow-ups, and Opportunities/Deals, Phase 5 Analytics
+    Reports, Excluded Phone Numbers, and Sync/Async CSV/XLSX Exports, Phase 6
+    Private Call Recording Storage, Consent Policy, Expiring Playback, Retention,
+    and Asynchronous Transcription Jobs, and Phase 7 Isolated AI Call Insights,
+    Prompt-Injection Guardrails, Inaccuracy Flagging, and Human-Approved CRM Follow-ups.
 servers:
   - url: http://localhost:8080/api/v1
     description: Local development server
@@ -27,6 +30,9 @@ tags:
   - name: Opportunities / Deals
   - name: Reports & Excluded Numbers
   - name: Exports
+  - name: Recordings
+  - name: Transcription
+  - name: AI Insights
 paths:
   /system/health:
     get:
@@ -869,6 +875,395 @@ paths:
         - bearerAuth: []
       responses:
         "204": { description: Pending queued export jobs processed }
+  /recordings/upload-session:
+    post:
+      tags: [Recordings]
+      summary: Create short-lived upload session after verifying consent, quota, and source (REC-001..005, REC-011, TBD-004)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUploadSessionRequest"
+      responses:
+        "201":
+          description: Pending recording upload session and expiring upload token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadSessionView"
+  /recordings/{recordingId}/upload:
+    put:
+      tags: [Recordings]
+      summary: Upload raw audio payload to private storage with session token
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Audio payload validated and stored privately }
+  /recordings/{recordingId}/complete:
+    post:
+      tags: [Recordings]
+      summary: Verify stored signature, checksum, and size and mark recording AVAILABLE (REC-006)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Verified AVAILABLE recording metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingView"
+  /recordings:
+    get:
+      tags: [Recordings]
+      summary: List RBAC-scoped recordings and organization quota summary
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: ownerUserId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: callEventId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string, enum: [PENDING_UPLOAD, AVAILABLE, DELETED, EXPIRED] }
+        - in: query
+          name: page
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Paginated recordings list with quota metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingPageResponse"
+  /recordings/quota:
+    get:
+      tags: [Recordings]
+      summary: Get active organization recording consent notice, quota, and retention policy
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recording quota and policy summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaSummaryView"
+  /recordings/{recordingId}:
+    get:
+      tags: [Recordings]
+      summary: Get recording metadata and transcription status
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Recording metadata detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingView"
+    delete:
+      tags: [Recordings]
+      summary: Purge recording audio and transcripts unless under LEGAL_HOLD (Owner/Admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: reason
+          schema: { type: string }
+      responses:
+        "204": { description: Recording and derived transcript purged }
+  /recordings/{recordingId}/playback-url:
+    post:
+      tags: [Recordings]
+      summary: Issue short-lived authorized playback URL (REC-007, REC-010, REC-012)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Short-lived playback endpoint and expiry metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybackUrlView"
+  /recordings/{recordingId}/stream:
+    get:
+      tags: [Recordings]
+      summary: Stream audio bytes after verifying authorization and short-lived playback token
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Authorized audio stream
+          content:
+            audio/wav:
+              schema: { type: string, format: binary }
+            audio/mpeg:
+              schema: { type: string, format: binary }
+  /recordings/{recordingId}/retention:
+    patch:
+      tags: [Recordings]
+      summary: Update retention state or LEGAL_HOLD status (Owner/Admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated recording metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingView"
+  /recordings/{recordingId}/transcription-jobs:
+    post:
+      tags: [Transcription]
+      summary: Queue an idempotent STT transcription job for an available recording (AI-003, AI-004)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Queued transcription job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionJobView"
+  /recordings/{recordingId}/transcript:
+    get:
+      tags: [Transcription]
+      summary: Retrieve raw verbatim transcript and timestamped segments (AI-006, AI-009)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Verbatim speech-to-text transcript
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptView"
+  /recordings/{recordingId}/insights:
+    get:
+      tags: [AI Insights]
+      summary: Fetch AI-generated call summary, topics, objections, commitments, and score (AI-010..014)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Schema-validated AI call insights strictly separated from verbatim transcripts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiInsightView"
+  /recordings/{recordingId}/insights/generate:
+    post:
+      tags: [AI Insights]
+      summary: Generate or regenerate AI call insights for a transcribed recording
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Newly extracted or validated AI insights
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiInsightView"
+  /recordings/{recordingId}/insights/flag:
+    post:
+      tags: [AI Insights]
+      summary: Flag or clear inaccuracy on AI-generated conversation insights (AI-012)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlagInsightRequest"
+      responses:
+        "200":
+          description: Updated AI insight record with flag metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiInsightView"
+  /recordings/{recordingId}/insights/apply-follow-up:
+    post:
+      tags: [AI Insights]
+      summary: Create a scheduled CRM Follow-up ONLY after explicit human approval of an AI suggestion (ASEC-006)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recordingId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplyFollowUpRequest"
+      responses:
+        "201":
+          description: Follow-up created in CRM after explicit human approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowUpView"
+  /transcription-jobs:
+    get:
+      tags: [Transcription]
+      summary: List transcription jobs in caller RBAC scope
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: recordingId
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Scoped list of transcription jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TranscriptionJobView"
+  /transcription-jobs/{jobId}:
+    get:
+      tags: [Transcription]
+      summary: Get transcription job status and safe failure metadata (AI-007)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Transcription job status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionJobView"
+  /transcription-jobs/{jobId}/retry:
+    post:
+      tags: [Transcription]
+      summary: Retry a FAILED transcription job within bounded retry limits (AI-008)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Re-queued transcription job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionJobView"
+  /transcription-jobs/{jobId}/cancel:
+    post:
+      tags: [Transcription]
+      summary: Cancel a PENDING or QUEUED transcription job
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Cancelled transcription job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionJobView"
+  /transcription-jobs/process-pending:
+    post:
+      tags: [Transcription]
+      summary: Trigger worker sweep for queued transcription jobs
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: Queued transcription jobs claimed and processed }
 components:
   securitySchemes:
     bearerAuth:
@@ -1262,3 +1657,178 @@ components:
         downloadUrl: { type: string }
         fileName: { type: string, nullable: true }
         expiresAt: { type: string, format: date-time, nullable: true }
+    CreateUploadSessionRequest:
+      type: object
+      required: [consentAttested, filename, contentType, sizeBytes, checksumSha256]
+      properties:
+        callEventId: { type: string, format: uuid }
+        ownerUserId: { type: string, format: uuid }
+        sourceType: { type: string, enum: [USER_UPLOAD, AUTHORIZED_DEVICE_SYNC, ADMIN_IMPORT] }
+        sourceDeviceId: { type: string, format: uuid }
+        consentAttested: { type: boolean }
+        filename: { type: string, maxLength: 255 }
+        contentType: { type: string, maxLength: 120 }
+        sizeBytes: { type: integer }
+        durationSeconds: { type: integer }
+        checksumSha256: { type: string, minLength: 64, maxLength: 64 }
+    QuotaSummaryView:
+      type: object
+      required: [usedBytes, quotaBytes, availableCount, recordingEnabled, recordingConsentNotice, retentionDays]
+      properties:
+        usedBytes: { type: integer }
+        quotaBytes: { type: integer }
+        availableCount: { type: integer }
+        recordingEnabled: { type: boolean }
+        recordingConsentNotice: { type: string }
+        retentionDays: { type: integer }
+    RecordingView:
+      type: object
+      required: [id, ownerUserId, ownerName, sourceType, consentAttested, consentNoticeSnapshot, status, originalFilename, contentType, sizeBytes, checksumSha256, retentionState, transcriptAvailable, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        callEventId: { type: string, format: uuid, nullable: true }
+        ownerUserId: { type: string, format: uuid }
+        ownerName: { type: string }
+        sourceType: { type: string, enum: [USER_UPLOAD, AUTHORIZED_DEVICE_SYNC, ADMIN_IMPORT] }
+        sourceDeviceId: { type: string, format: uuid, nullable: true }
+        consentAttested: { type: boolean }
+        consentNoticeSnapshot: { type: string }
+        status: { type: string, enum: [PENDING_UPLOAD, AVAILABLE, DELETED, EXPIRED] }
+        originalFilename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer }
+        durationSeconds: { type: integer, nullable: true }
+        checksumSha256: { type: string }
+        retentionState: { type: string, enum: [ACTIVE, LEGAL_HOLD, PURGE_SCHEDULED, PURGED] }
+        retainUntil: { type: string, format: date-time, nullable: true }
+        latestTranscriptionJobId: { type: string, format: uuid, nullable: true }
+        latestTranscriptionStatus: { type: string, nullable: true }
+        transcriptAvailable: { type: boolean }
+        aiScore: { type: integer, nullable: true }
+        aiInsightStatus: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UploadSessionView:
+      type: object
+      required: [recording, uploadUrl, uploadToken, expiresAt]
+      properties:
+        recording:
+          $ref: "#/components/schemas/RecordingView"
+        uploadUrl: { type: string }
+        uploadToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+    RecordingPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages, phoneMaskingApplied, quota]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecordingView"
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        phoneMaskingApplied: { type: boolean }
+        quota:
+          $ref: "#/components/schemas/QuotaSummaryView"
+    PlaybackUrlView:
+      type: object
+      required: [playbackUrl, filename, contentType, expiresAt]
+      properties:
+        playbackUrl: { type: string }
+        filename: { type: string }
+        contentType: { type: string }
+        expiresAt: { type: string, format: date-time }
+    TranscriptionJobView:
+      type: object
+      required: [id, recordingId, originalFilename, status, languageCode, provider, attemptCount, maxAttempts, requestedByUserId, requestedByName, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        recordingId: { type: string, format: uuid }
+        originalFilename: { type: string }
+        status: { type: string, enum: [PENDING, QUEUED, PROCESSING, COMPLETED, FAILED, NO_VOICE, CANCELLED] }
+        languageCode: { type: string }
+        provider: { type: string }
+        modelVersion: { type: string, nullable: true }
+        attemptCount: { type: integer }
+        maxAttempts: { type: integer }
+        reprocessOfJobId: { type: string, format: uuid, nullable: true }
+        failureCategory: { type: string, nullable: true }
+        failureMessage: { type: string, nullable: true }
+        requestedByUserId: { type: string, format: uuid }
+        requestedByName: { type: string }
+        startedAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TranscriptView:
+      type: object
+      required: [id, recordingId, transcriptionJobId, transcriptText, segments, detectedLanguage, provider, modelVersion, aiGenerated, contentLabel, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        recordingId: { type: string, format: uuid }
+        transcriptionJobId: { type: string, format: uuid }
+        transcriptText: { type: string }
+        segments:
+          type: array
+          items: { type: object }
+        detectedLanguage: { type: string }
+        provider: { type: string }
+        modelVersion: { type: string }
+        confidenceScore: { type: number, nullable: true }
+        aiGenerated: { type: boolean }
+        contentLabel: { type: string }
+        createdAt: { type: string, format: date-time }
+    FlagInsightRequest:
+      type: object
+      required: [flagged]
+      properties:
+        flagged: { type: boolean }
+        reason: { type: string, maxLength: 255, nullable: true }
+    ApplyFollowUpRequest:
+      type: object
+      required: [dueAt]
+      properties:
+        suggestionIndex: { type: integer, minimum: 0, maximum: 20, nullable: true }
+        dueAt: { type: string, format: date-time }
+        overrideTitle: { type: string, maxLength: 200, nullable: true }
+    AiInsightView:
+      type: object
+      required: [id, recordingId, transcriptionJobId, transcriptId, status, keyTopics, objections, commitments, suggestedNextSteps, provider, modelVersion, promptTemplateVersion, schemaVersion, validationPassed, flaggedInaccurate, aiGenerated, contentLabel, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        recordingId: { type: string, format: uuid }
+        transcriptionJobId: { type: string, format: uuid }
+        transcriptId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, COMPLETED, FAILED] }
+        summary: { type: string, nullable: true }
+        conversationPurpose: { type: string, nullable: true }
+        customerIntent: { type: string, nullable: true }
+        keyTopics:
+          type: array
+          items: { type: string }
+        objections:
+          type: array
+          items: { type: string }
+        commitments:
+          type: array
+          items: { type: string }
+        suggestedNextSteps:
+          type: array
+          items: { type: string }
+        score: { type: integer, nullable: true }
+        provider: { type: string }
+        modelVersion: { type: string }
+        promptTemplateVersion: { type: string }
+        schemaVersion: { type: string }
+        validationPassed: { type: boolean }
+        failureCategory: { type: string, nullable: true }
+        failureMessage: { type: string, nullable: true }
+        flaggedInaccurate: { type: boolean }
+        flagReason: { type: string, nullable: true }
+        flaggedAt: { type: string, format: date-time, nullable: true }
+        aiGenerated: { type: boolean }
+        contentLabel: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

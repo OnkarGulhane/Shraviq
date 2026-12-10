@@ -38,6 +38,16 @@ services:
         sync: false
       - key: STORAGE_PATH_STYLE_ACCESS
         value: "true"
+      - key: TRANSCRIPTION_PROVIDER
+        value: deepgram
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: AI_INSIGHTS_PROVIDER
+        value: openai
+      - key: OPENAI_LLM_MODEL
+        value: gpt-4o-mini
 
   - type: worker
     name: callos-worker-staging
@@ -74,6 +84,16 @@ services:
         sync: false
       - key: STORAGE_PATH_STYLE_ACCESS
         value: "true"
+      - key: TRANSCRIPTION_PROVIDER
+        value: deepgram
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: AI_INSIGHTS_PROVIDER
+        value: openai
+      - key: OPENAI_LLM_MODEL
+        value: gpt-4o-mini
 
 databases:
   - name: callos-postgres-staging
