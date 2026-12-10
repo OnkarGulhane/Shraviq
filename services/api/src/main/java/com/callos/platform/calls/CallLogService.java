@@ -4,6 +4,8 @@ import com.callos.platform.api.v1.error.ApiException;
 import com.callos.platform.audit.AuditService;
 import com.callos.platform.device.DeviceEntity;
 import com.callos.platform.device.DeviceRepository;
+import com.callos.platform.events.PlatformBusinessEvent;
+import com.callos.platform.events.PlatformEventPublisher;
 import com.callos.platform.identity.UserEntity;
 import com.callos.platform.identity.UserRepository;
 import com.callos.platform.organization.OrganizationEntity;
@@ -23,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -52,6 +55,7 @@ public class CallLogService {
     private final UserRepository userRepository;
     private final DeviceRepository deviceRepository;
     private final AuditService auditService;
+    private final PlatformEventPublisher eventPublisher;
 
     public CallLogService(
             CallEventRepository callEventRepository,
@@ -60,12 +64,32 @@ public class CallLogService {
             UserRepository userRepository,
             DeviceRepository deviceRepository,
             AuditService auditService) {
+        this(
+                callEventRepository,
+                amendmentRepository,
+                tenantAccessService,
+                userRepository,
+                deviceRepository,
+                auditService,
+                PlatformEventPublisher.noop());
+    }
+
+    @Autowired
+    public CallLogService(
+            CallEventRepository callEventRepository,
+            CallEventAmendmentRepository amendmentRepository,
+            TenantAccessService tenantAccessService,
+            UserRepository userRepository,
+            DeviceRepository deviceRepository,
+            AuditService auditService,
+            PlatformEventPublisher eventPublisher) {
         this.callEventRepository = callEventRepository;
         this.amendmentRepository = amendmentRepository;
         this.tenantAccessService = tenantAccessService;
         this.userRepository = userRepository;
         this.deviceRepository = deviceRepository;
         this.auditService = auditService;
+        this.eventPublisher = eventPublisher != null ? eventPublisher : PlatformEventPublisher.noop();
     }
 
     @Transactional(readOnly = true)
@@ -239,6 +263,18 @@ public class CallLogService {
                 event.getId().toString(),
                 Map.of("fieldName", fieldName, "reason", cmd.reason().trim()),
                 ipAddress);
+
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "call.updated",
+                "CallEvent",
+                event.getId(),
+                principal.userId(),
+                Map.of(
+                        "callEventId", event.getId().toString(),
+                        "updateType", "AMENDMENT",
+                        "fieldName", fieldName),
+                now));
 
         return new AmendmentView(
                 amendment.getId(),

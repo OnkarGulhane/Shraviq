@@ -5,6 +5,8 @@ import com.callos.platform.audit.AuditService;
 import com.callos.platform.calls.CallEventEntity;
 import com.callos.platform.calls.CallEventRepository;
 import com.callos.platform.calls.PhoneNumberUtils;
+import com.callos.platform.events.PlatformBusinessEvent;
+import com.callos.platform.events.PlatformEventPublisher;
 import com.callos.platform.identity.UserEntity;
 import com.callos.platform.identity.UserRepository;
 import com.callos.platform.organization.MembershipEntity;
@@ -67,6 +69,7 @@ public class ContactService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final ContactDealsPort dealsPort;
+    private final PlatformEventPublisher eventPublisher;
 
     public ContactService(
             ContactRepository contactRepository,
@@ -94,7 +97,39 @@ public class ContactService {
                 tenantAccessService,
                 auditService,
                 objectMapper,
-                null);
+                null,
+                PlatformEventPublisher.noop());
+    }
+
+    public ContactService(
+            ContactRepository contactRepository,
+            ContactPhoneRepository phoneRepository,
+            ContactNoteRepository noteRepository,
+            FollowUpRepository followUpRepository,
+            ContactActivityEventRepository activityRepository,
+            CallEventRepository callEventRepository,
+            LeadStatusService leadStatusService,
+            MembershipRepository membershipRepository,
+            UserRepository userRepository,
+            TenantAccessService tenantAccessService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            ContactDealsPort dealsPort) {
+        this(
+                contactRepository,
+                phoneRepository,
+                noteRepository,
+                followUpRepository,
+                activityRepository,
+                callEventRepository,
+                leadStatusService,
+                membershipRepository,
+                userRepository,
+                tenantAccessService,
+                auditService,
+                objectMapper,
+                dealsPort,
+                PlatformEventPublisher.noop());
     }
 
     @Autowired
@@ -111,7 +146,8 @@ public class ContactService {
             TenantAccessService tenantAccessService,
             AuditService auditService,
             ObjectMapper objectMapper,
-            ContactDealsPort dealsPort) {
+            ContactDealsPort dealsPort,
+            PlatformEventPublisher eventPublisher) {
         this.contactRepository = contactRepository;
         this.phoneRepository = phoneRepository;
         this.noteRepository = noteRepository;
@@ -125,6 +161,7 @@ public class ContactService {
         this.auditService = auditService;
         this.objectMapper = objectMapper;
         this.dealsPort = dealsPort;
+        this.eventPublisher = eventPublisher != null ? eventPublisher : PlatformEventPublisher.noop();
     }
 
     @Transactional(readOnly = true)
@@ -358,6 +395,17 @@ public class ContactService {
                         contactId.toString(),
                         Map.of("from", previousLeadStatus, "to", nextStatus),
                         ipAddress);
+                eventPublisher.publish(new PlatformBusinessEvent(
+                        orgId,
+                        "lead.status_changed",
+                        "Contact",
+                        contactId,
+                        principal.userId(),
+                        Map.of(
+                                "contactId", contactId.toString(),
+                                "previousLeadStatus", previousLeadStatus,
+                                "newLeadStatus", nextStatus),
+                        now));
             }
         }
 
@@ -595,6 +643,28 @@ public class ContactService {
                         "from", prevCallStatus != null ? prevCallStatus : "",
                         "to", validatedStatus),
                 ipAddress);
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "lead.status_changed",
+                "CallEvent",
+                callEventId,
+                principal.userId(),
+                Map.of(
+                        "callEventId", callEventId.toString(),
+                        "previousLeadStatus", prevCallStatus != null ? prevCallStatus : "",
+                        "newLeadStatus", validatedStatus),
+                now));
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "call.updated",
+                "CallEvent",
+                callEventId,
+                principal.userId(),
+                Map.of(
+                        "callEventId", callEventId.toString(),
+                        "updateType", "LEAD_STATUS",
+                        "leadStatus", validatedStatus),
+                now));
     }
 
     @Transactional
@@ -627,6 +697,14 @@ public class ContactService {
             call.setNotesPreview(preview.length() <= 500 ? preview : preview.substring(0, 500));
             call.setUpdatedAt(Instant.now());
             callEventRepository.save(call);
+            eventPublisher.publish(new PlatformBusinessEvent(
+                    orgId,
+                    "call.updated",
+                    "CallEvent",
+                    cmd.callEventId(),
+                    principal.userId(),
+                    Map.of("callEventId", cmd.callEventId().toString(), "updateType", "NOTE"),
+                    call.getUpdatedAt()));
         }
 
         if (resolvedContactId != null) {
@@ -737,6 +815,17 @@ public class ContactService {
                 callEventId.toString(),
                 Map.of("contactId", contact.getId().toString()),
                 ipAddress);
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "call.updated",
+                "CallEvent",
+                callEventId,
+                principal.userId(),
+                Map.of(
+                        "callEventId", callEventId.toString(),
+                        "updateType", "CONTACT_LINKED",
+                        "contactId", contact.getId().toString()),
+                now));
     }
 
     private ContactDetailView buildDetailView(

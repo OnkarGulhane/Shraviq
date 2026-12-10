@@ -7,6 +7,8 @@ import com.callos.platform.calls.CallEventRepository;
 import com.callos.platform.calls.PhoneNumberUtils;
 import com.callos.platform.crm.ContactEntity;
 import com.callos.platform.crm.ContactRepository;
+import com.callos.platform.events.PlatformBusinessEvent;
+import com.callos.platform.events.PlatformEventPublisher;
 import com.callos.platform.identity.UserEntity;
 import com.callos.platform.identity.UserRepository;
 import com.callos.platform.organization.MembershipEntity;
@@ -33,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -62,6 +65,7 @@ public class OpportunityService {
     private final UserRepository userRepository;
     private final TenantAccessService tenantAccessService;
     private final AuditService auditService;
+    private final PlatformEventPublisher eventPublisher;
 
     public OpportunityService(
             OpportunityRepository opportunityRepository,
@@ -72,6 +76,29 @@ public class OpportunityService {
             UserRepository userRepository,
             TenantAccessService tenantAccessService,
             AuditService auditService) {
+        this(
+                opportunityRepository,
+                historyRepository,
+                contactRepository,
+                callEventRepository,
+                membershipRepository,
+                userRepository,
+                tenantAccessService,
+                auditService,
+                PlatformEventPublisher.noop());
+    }
+
+    @Autowired
+    public OpportunityService(
+            OpportunityRepository opportunityRepository,
+            OpportunityStatusHistoryRepository historyRepository,
+            ContactRepository contactRepository,
+            CallEventRepository callEventRepository,
+            MembershipRepository membershipRepository,
+            UserRepository userRepository,
+            TenantAccessService tenantAccessService,
+            AuditService auditService,
+            PlatformEventPublisher eventPublisher) {
         this.opportunityRepository = opportunityRepository;
         this.historyRepository = historyRepository;
         this.contactRepository = contactRepository;
@@ -80,6 +107,7 @@ public class OpportunityService {
         this.userRepository = userRepository;
         this.tenantAccessService = tenantAccessService;
         this.auditService = auditService;
+        this.eventPublisher = eventPublisher != null ? eventPublisher : PlatformEventPublisher.noop();
     }
 
     @Transactional
@@ -146,6 +174,22 @@ public class OpportunityService {
                         "amount", normalizedAmount.toPlainString(),
                         "currency", normalizedCurrency),
                 ipAddress);
+
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "opportunity.status_changed",
+                "Opportunity",
+                opportunityId,
+                principal.userId(),
+                Map.of(
+                        "opportunityId", opportunityId.toString(),
+                        "contactId", contact.getId().toString(),
+                        "title", entity.getTitle(),
+                        "previousStatus", "",
+                        "newStatus", OpportunityStatus.OPEN.name(),
+                        "amount", normalizedAmount.toPlainString(),
+                        "currency", normalizedCurrency),
+                now));
 
         return buildDetailView(org, principal, entity);
     }
@@ -332,6 +376,22 @@ public class OpportunityService {
                         "closeCount", entity.getCloseCount()),
                 ipAddress);
 
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "opportunity.status_changed",
+                "Opportunity",
+                entity.getId(),
+                principal.userId(),
+                Map.of(
+                        "opportunityId", entity.getId().toString(),
+                        "contactId", entity.getContactId().toString(),
+                        "title", entity.getTitle(),
+                        "previousStatus", previousStatus.name(),
+                        "newStatus", cmd.outcome().name(),
+                        "amount", entity.getAmount().toPlainString(),
+                        "currency", entity.getCurrency()),
+                now));
+
         return buildDetailView(org, principal, entity);
     }
 
@@ -396,6 +456,21 @@ public class OpportunityService {
                 entity.getId().toString(),
                 Map.of("from", previousStatus.name(), "to", OpportunityStatus.REOPENED.name(), "reason", reason),
                 ipAddress);
+
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "opportunity.status_changed",
+                "Opportunity",
+                entity.getId(),
+                principal.userId(),
+                Map.of(
+                        "opportunityId", entity.getId().toString(),
+                        "contactId", entity.getContactId().toString(),
+                        "title", entity.getTitle(),
+                        "previousStatus", previousStatus.name(),
+                        "newStatus", OpportunityStatus.REOPENED.name(),
+                        "reason", reason),
+                now));
 
         return buildDetailView(org, principal, entity);
     }

@@ -96,3 +96,23 @@ app:
     openai-api-key: ${OPENAI_API_KEY:}
     openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
     openai-model: ${OPENAI_LLM_MODEL:gpt-4o-mini}
+  integrations:
+    secret-encryption-key: ${INTEGRATIONS_SECRET_ENCRYPTION_KEY:${JWT_SECRET:local-dev-integration-secret-key-change-me}}
+    schema-version: ${INTEGRATIONS_SCHEMA_VERSION:2026-12-01}
+    max-retry-attempts: ${INTEGRATIONS_MAX_RETRIES:5}
+    base-backoff-seconds: ${INTEGRATIONS_BASE_BACKOFF_SECONDS:30}
+    connect-timeout-millis: ${INTEGRATIONS_CONNECT_TIMEOUT_MS:5000}
+    request-timeout-millis: ${INTEGRATIONS_REQUEST_TIMEOUT_MS:10000}
+  billing:
+    provider: ${BILLING_PROVIDER:mock}
+    razorpay-key-id: ${RAZORPAY_KEY_ID:}
+    razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
+    razorpay-webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:local-dev-razorpay-webhook-secret}
+    razorpay-base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
+    seller-legal-name: ${BILLING_SELLER_LEGAL_NAME:Shraviq CallOS Technologies Pvt. Ltd.}
+    seller-gstin: ${BILLING_SELLER_GSTIN:27AABCS1429B1ZS}
+    seller-state: ${BILLING_SELLER_STATE:Maharashtra}
+    trial-days: ${BILLING_TRIAL_DAYS:14}
+    grace-period-days: ${BILLING_GRACE_PERIOD_DAYS:7}
+    checkout-ttl-seconds: ${BILLING_CHECKOUT_TTL_SECONDS:1800}
+    invoice-url-ttl-seconds: ${BILLING_INVOICE_URL_TTL_SECONDS:300}

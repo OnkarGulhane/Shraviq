@@ -37,3 +37,9 @@ app:
     scheduler-enabled: false
   ai:
     provider: mock
+  integrations:
+    secret-encryption-key: test-suite-only-integration-encryption-key-32b
+    scheduler-enabled: false
+  billing:
+    provider: mock
+    razorpay-webhook-secret: test-razorpay-webhook-secret

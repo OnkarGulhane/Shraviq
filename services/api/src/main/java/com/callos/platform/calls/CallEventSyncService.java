@@ -3,6 +3,8 @@ package com.callos.platform.calls;
 import com.callos.platform.audit.AuditService;
 import com.callos.platform.device.DeviceEntity;
 import com.callos.platform.device.DeviceRepository;
+import com.callos.platform.events.PlatformBusinessEvent;
+import com.callos.platform.events.PlatformEventPublisher;
 import com.callos.platform.security.DevicePrincipal;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,13 +34,29 @@ public class CallEventSyncService {
     private final AuditService auditService;
     private final TransactionTemplate requiresNewTx;
     private final CallContactMatcher contactMatcher;
+    private final PlatformEventPublisher eventPublisher;
 
     public CallEventSyncService(
             CallEventRepository callEventRepository,
             DeviceRepository deviceRepository,
             AuditService auditService,
             PlatformTransactionManager transactionManager) {
-        this(callEventRepository, deviceRepository, auditService, transactionManager, null);
+        this(callEventRepository, deviceRepository, auditService, transactionManager, null, PlatformEventPublisher.noop());
+    }
+
+    public CallEventSyncService(
+            CallEventRepository callEventRepository,
+            DeviceRepository deviceRepository,
+            AuditService auditService,
+            PlatformTransactionManager transactionManager,
+            CallContactMatcher contactMatcher) {
+        this(
+                callEventRepository,
+                deviceRepository,
+                auditService,
+                transactionManager,
+                contactMatcher,
+                PlatformEventPublisher.noop());
     }
 
     @Autowired
@@ -47,13 +65,15 @@ public class CallEventSyncService {
             DeviceRepository deviceRepository,
             AuditService auditService,
             PlatformTransactionManager transactionManager,
-            CallContactMatcher contactMatcher) {
+            CallContactMatcher contactMatcher,
+            PlatformEventPublisher eventPublisher) {
         this.callEventRepository = callEventRepository;
         this.deviceRepository = deviceRepository;
         this.auditService = auditService;
         this.requiresNewTx = new TransactionTemplate(transactionManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.contactMatcher = contactMatcher;
+        this.eventPublisher = eventPublisher != null ? eventPublisher : PlatformEventPublisher.noop();
     }
 
     public SyncBatchResult syncBatch(
@@ -184,6 +204,21 @@ public class CallEventSyncService {
                             });
                 }
                 callEventRepository.saveAndFlush(entity);
+
+                eventPublisher.publish(new PlatformBusinessEvent(
+                        device.organizationId(),
+                        "call.created",
+                        "CallEvent",
+                        entity.getId(),
+                        device.userId(),
+                        Map.of(
+                                "callEventId", entity.getId().toString(),
+                                "callType", entity.getCallType().name(),
+                                "durationSeconds", entity.getDurationSeconds() != null ? entity.getDurationSeconds() : 0,
+                                "deviceId", device.deviceId().toString(),
+                                "employeeUserId", device.userId().toString(),
+                                "eventTimestamp", entity.getEventTimestamp().toString()),
+                        now));
 
                 return new SyncItemResult(
                         item.clientEventUuid(),

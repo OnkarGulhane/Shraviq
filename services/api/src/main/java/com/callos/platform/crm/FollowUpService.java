@@ -4,6 +4,8 @@ import com.callos.platform.api.v1.error.ApiException;
 import com.callos.platform.audit.AuditService;
 import com.callos.platform.calls.CallEventEntity;
 import com.callos.platform.calls.CallEventRepository;
+import com.callos.platform.events.PlatformBusinessEvent;
+import com.callos.platform.events.PlatformEventPublisher;
 import com.callos.platform.identity.UserEntity;
 import com.callos.platform.identity.UserRepository;
 import com.callos.platform.organization.MembershipEntity;
@@ -24,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -45,6 +48,7 @@ public class FollowUpService {
     private final UserRepository userRepository;
     private final TenantAccessService tenantAccessService;
     private final AuditService auditService;
+    private final PlatformEventPublisher eventPublisher;
 
     public FollowUpService(
             FollowUpRepository followUpRepository,
@@ -54,6 +58,27 @@ public class FollowUpService {
             UserRepository userRepository,
             TenantAccessService tenantAccessService,
             AuditService auditService) {
+        this(
+                followUpRepository,
+                contactRepository,
+                callEventRepository,
+                membershipRepository,
+                userRepository,
+                tenantAccessService,
+                auditService,
+                PlatformEventPublisher.noop());
+    }
+
+    @Autowired
+    public FollowUpService(
+            FollowUpRepository followUpRepository,
+            ContactRepository contactRepository,
+            CallEventRepository callEventRepository,
+            MembershipRepository membershipRepository,
+            UserRepository userRepository,
+            TenantAccessService tenantAccessService,
+            AuditService auditService,
+            PlatformEventPublisher eventPublisher) {
         this.followUpRepository = followUpRepository;
         this.contactRepository = contactRepository;
         this.callEventRepository = callEventRepository;
@@ -61,6 +86,7 @@ public class FollowUpService {
         this.userRepository = userRepository;
         this.tenantAccessService = tenantAccessService;
         this.auditService = auditService;
+        this.eventPublisher = eventPublisher != null ? eventPublisher : PlatformEventPublisher.noop();
     }
 
     @Transactional(readOnly = true)
@@ -195,6 +221,21 @@ public class FollowUpService {
                 entity.getId().toString(),
                 Map.of("dueAt", cmd.dueAt().toString(), "ownerUserId", ownerUserId.toString()),
                 ipAddress);
+
+        eventPublisher.publish(new PlatformBusinessEvent(
+                orgId,
+                "followup.created",
+                "FollowUp",
+                entity.getId(),
+                principal.userId(),
+                Map.of(
+                        "followUpId", entity.getId().toString(),
+                        "ownerUserId", ownerUserId.toString(),
+                        "title", entity.getTitle(),
+                        "dueAt", entity.getDueAt().toString(),
+                        "contactId", resolvedContactId != null ? resolvedContactId.toString() : "",
+                        "callEventId", cmd.callEventId() != null ? cmd.callEventId().toString() : ""),
+                now));
 
         UserEntity owner = userRepository.findById(ownerUserId).orElse(null);
         return toView(entity, owner, contact, now);
