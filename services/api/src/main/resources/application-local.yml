@@ -10,3 +10,7 @@ app:
     cookie-secure: false
   email:
     provider: ${EMAIL_PROVIDER:mock}
+  storage:
+    provider: ${STORAGE_PROVIDER:local}
+  exports:
+    scheduler-enabled: ${EXPORTS_SCHEDULER_ENABLED:true}

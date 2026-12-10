@@ -3,7 +3,9 @@ package com.callos.platform.exports;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.callos.platform.api.v1.error.ApiException;
@@ -128,5 +130,39 @@ class ExportServiceTest {
                 principal(empId, orgId, OrganizationRole.EMPLOYEE), jobId))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
+    }
+
+    @Test
+    void claimsQueuedJobsAtomicallyAndSwallowsStorageCleanupFailuresOnExpiry() {
+        UUID orgId = UUID.randomUUID();
+        UUID empId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+
+        ExportJobEntity queued = new ExportJobEntity(
+                jobId, orgId, empId, "EMPLOYEE", "[]",
+                ExportType.CALL_HISTORY_REPORT, ExportFormat.CSV, "{}",
+                ExportJobStatus.QUEUED, Instant.now().minusSeconds(10), Instant.now());
+        when(jobRepo.lockNextQueuedJobs(10)).thenReturn(List.of(queued));
+
+        List<UUID> claimed = service.claimQueuedJobIds(10);
+        assertThat(claimed).containsExactly(jobId);
+        assertThat(queued.getStatus()).isEqualTo(ExportJobStatus.PROCESSING);
+        assertThat(queued.getStartedAt()).isNotNull();
+        verify(jobRepo).saveAllAndFlush(List.of(queued));
+
+        ExportJobEntity staleCompleted = new ExportJobEntity(
+                UUID.randomUUID(), orgId, empId, "EMPLOYEE", "[]",
+                ExportType.SUMMARY_REPORT, ExportFormat.XLSX, "{}",
+                ExportJobStatus.COMPLETED, Instant.now().minusSeconds(90000), Instant.now());
+        staleCompleted.setStorageObjectKey("exports/org/stale.xlsx");
+        staleCompleted.setExpiresAt(Instant.now().minusSeconds(60));
+        when(jobRepo.findByStatusAndExpiresAtBefore(any(), any())).thenReturn(List.of(staleCompleted));
+        doThrow(new RuntimeException("transient r2 timeout"))
+                .when(storagePort)
+                .deleteObject("exports/org/stale.xlsx");
+
+        service.expireStaleCompletedJobs();
+        assertThat(staleCompleted.getStatus()).isEqualTo(ExportJobStatus.EXPIRED);
+        assertThat(staleCompleted.getDownloadTokenHash()).isNull();
     }
 }

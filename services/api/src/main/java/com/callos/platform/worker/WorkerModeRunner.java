@@ -9,7 +9,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Worker runtime bootstrap activated when launched with {@code --app.mode=worker}.
- * Dedicated job consumers will register here in Phases 3-8 (DEP-002).
+ * Dedicated background schedulers (export claiming/expiry and Phase 6+ media/AI jobs)
+ * run under this mode (DEP-002, ADR-004).
  */
 @Component
 @ConditionalOnProperty(name = "app.mode", havingValue = "worker")
@@ -19,6 +20,6 @@ public class WorkerModeRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        log.info("CallOS background worker runtime initialized (Phase 1 baseline)");
+        log.info("CallOS background worker runtime initialized (async schedulers active)");
     }
 }

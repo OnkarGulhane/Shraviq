@@ -28,5 +28,7 @@ app:
   email:
     provider: mock
     from-address: noreply@test.local
+  storage:
+    provider: local
   exports:
     scheduler-enabled: false

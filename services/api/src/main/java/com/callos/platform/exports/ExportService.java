@@ -266,6 +266,41 @@ public class ExportService {
         return new DownloadedExportPayload(content, job.getFileName(), job.getContentType());
     }
 
+    /**
+     * Atomically claims up to {@code batchSize} queued jobs using {@code FOR UPDATE SKIP LOCKED}
+     * and transitions them to {@link ExportJobStatus#PROCESSING} in a short claiming transaction
+     * so concurrent worker replicas never double-process the same job (ADR-004).
+     */
+    @Transactional
+    public List<UUID> claimQueuedJobIds(int batchSize) {
+        if (batchSize <= 0) {
+            return List.of();
+        }
+        List<ExportJobEntity> locked = exportJobRepository.lockNextQueuedJobs(batchSize);
+        if (locked.isEmpty()) {
+            return List.of();
+        }
+        Instant now = Instant.now();
+        List<UUID> claimedIds = new ArrayList<>(locked.size());
+        for (ExportJobEntity job : locked) {
+            job.setStatus(ExportJobStatus.PROCESSING);
+            job.setStartedAt(now);
+            job.setUpdatedAt(now);
+            claimedIds.add(job.getId());
+        }
+        exportJobRepository.saveAllAndFlush(locked);
+        return claimedIds;
+    }
+
+    @Transactional
+    public void processClaimedJob(UUID jobId) {
+        ExportJobEntity job = exportJobRepository.findById(jobId).orElse(null);
+        if (job == null || job.getStatus() != ExportJobStatus.PROCESSING) {
+            return;
+        }
+        executeClaimedJob(job);
+    }
+
     @Transactional
     public void processQueuedJob(UUID jobId) {
         ExportJobEntity job = exportJobRepository.findById(jobId).orElse(null);
@@ -277,6 +312,11 @@ public class ExportService {
         job.setStartedAt(now);
         job.setUpdatedAt(now);
         exportJobRepository.saveAndFlush(job);
+        executeClaimedJob(job);
+    }
+
+    private void executeClaimedJob(ExportJobEntity job) {
+        UUID jobId = job.getId();
 
         try {
             AuthenticatedPrincipal reconstructed = reconstructPrincipal(job);
@@ -337,7 +377,15 @@ public class ExportService {
     }
 
     private void markExpiredInternal(ExportJobEntity job, Instant now) {
-        storagePort.deleteObject(job.getStorageObjectKey());
+        try {
+            storagePort.deleteObject(job.getStorageObjectKey());
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "Best-effort expired artifact deletion failed jobId={} key={}",
+                    job.getId(),
+                    job.getStorageObjectKey(),
+                    ex);
+        }
         job.setStatus(ExportJobStatus.EXPIRED);
         job.setDownloadTokenHash(null);
         job.setUpdatedAt(now);

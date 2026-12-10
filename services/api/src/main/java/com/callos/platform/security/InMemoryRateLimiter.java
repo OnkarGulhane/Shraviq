@@ -7,15 +7,20 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Component;
 
 /**
- * Thread-safe sliding-window in-memory rate limiter for single-instance deployment (Phase 2).
+ * Thread-safe sliding-window in-memory rate limiter for single-instance deployment
+ * with periodic per-bucket stale window eviction (TBD-010).
  */
 @Component
 public class InMemoryRateLimiter implements RateLimiterPort {
 
-    private final ConcurrentHashMap<String, Deque<Instant>> windows = new ConcurrentHashMap<>();
+    private static final int EVICTION_CHECK_INTERVAL = 256;
+
+    private final ConcurrentHashMap<String, BucketWindow> windows = new ConcurrentHashMap<>();
+    private final AtomicInteger operationCount = new AtomicInteger(0);
     private final Clock clock;
 
     public InMemoryRateLimiter() {
@@ -32,19 +37,51 @@ public class InMemoryRateLimiter implements RateLimiterPort {
         Instant now = clock.instant();
         Instant cutoff = now.minus(window);
 
-        Deque<Instant> timestamps = windows.computeIfAbsent(compositeKey, ignored -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
-                timestamps.pollFirst();
-            }
-            if (timestamps.size() >= maxRequests) {
-                Instant oldest = timestamps.peekFirst();
-                long retrySeconds = (oldest == null)
+        if ((operationCount.incrementAndGet() % EVICTION_CHECK_INTERVAL) == 0) {
+            evictExpiredBuckets(now);
+        }
+
+        long[] retryAfterSeconds = new long[] { -1L };
+        windows.compute(compositeKey, (ignored, existing) -> {
+            BucketWindow entry = (existing == null)
+                    ? new BucketWindow(window, new ArrayDeque<>())
+                    : existing;
+            pruneExpired(entry.timestamps(), cutoff);
+            if (entry.timestamps().size() >= maxRequests) {
+                Instant oldest = entry.timestamps().peekFirst();
+                retryAfterSeconds[0] = (oldest == null)
                         ? window.toSeconds()
                         : Math.max(1L, Duration.between(now, oldest.plus(window)).toSeconds() + 1L);
-                throw new RateLimitExceededException(retrySeconds);
+                return entry;
             }
-            timestamps.addLast(now);
+            entry.timestamps().addLast(now);
+            return entry;
+        });
+
+        if (retryAfterSeconds[0] >= 0L) {
+            throw new RateLimitExceededException(retryAfterSeconds[0]);
         }
     }
+
+    void evictExpiredBuckets(Instant now) {
+        for (String compositeKey : windows.keySet()) {
+            windows.computeIfPresent(compositeKey, (ignored, entry) -> {
+                Instant bucketCutoff = now.minus(entry.window());
+                pruneExpired(entry.timestamps(), bucketCutoff);
+                return entry.timestamps().isEmpty() ? null : entry;
+            });
+        }
+    }
+
+    int trackedBucketCount() {
+        return windows.size();
+    }
+
+    private static void pruneExpired(Deque<Instant> timestamps, Instant cutoff) {
+        while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
+            timestamps.pollFirst();
+        }
+    }
+
+    private record BucketWindow(Duration window, Deque<Instant> timestamps) {}
 }

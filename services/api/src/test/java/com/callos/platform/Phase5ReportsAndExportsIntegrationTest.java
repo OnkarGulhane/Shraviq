@@ -265,6 +265,11 @@ class Phase5ReportsAndExportsIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + emp1Token))
                 .andExpect(status().isNoContent());
 
+        // Second sweep must be idempotent and never re-claim completed jobs
+        mockMvc.perform(post("/api/v1/exports/process-pending")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + emp1Token))
+                .andExpect(status().isNoContent());
+
         mockMvc.perform(get("/api/v1/exports/" + jobId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + emp1Token))
                 .andExpect(status().isOk())

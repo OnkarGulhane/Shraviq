@@ -1,10 +1,12 @@
 package com.callos.platform.storage;
 
 import com.callos.platform.api.v1.error.ApiException;
+import com.callos.platform.config.StorageProperties;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -13,12 +15,17 @@ import org.springframework.stereotype.Component;
  * Enforces canonical path containment so crafted keys can never traverse outside rootDir.
  */
 @Component
+@ConditionalOnProperty(name = "app.storage.provider", havingValue = "local", matchIfMissing = true)
 public class LocalPrivateStorageAdapter implements StoragePort {
 
     private final Path rootDir;
 
-    public LocalPrivateStorageAdapter(
-            @Value("${app.storage.local-dir:}") String configuredDir) {
+    @Autowired
+    public LocalPrivateStorageAdapter(StorageProperties properties) {
+        this(properties.localDir());
+    }
+
+    public LocalPrivateStorageAdapter(String configuredDir) {
         if (configuredDir != null && !configuredDir.isBlank()) {
             this.rootDir = Path.of(configuredDir.trim()).toAbsolutePath().normalize();
         } else {
@@ -44,7 +51,9 @@ public class LocalPrivateStorageAdapter implements StoragePort {
         Path target = resolveSafePath(objectKey);
         if (!Files.exists(target)) {
             throw new ApiException(
-                    HttpStatus.NOT_FOUND, "EXPORT_FILE_MISSING", "Export artifact is unavailable");
+                    HttpStatus.NOT_FOUND,
+                    "STORAGE_OBJECT_NOT_FOUND",
+                    "Requested storage object is unavailable");
         }
         try {
             return Files.readAllBytes(target);
@@ -67,10 +76,8 @@ public class LocalPrivateStorageAdapter implements StoragePort {
     }
 
     private Path resolveSafePath(String objectKey) {
-        if (objectKey == null || objectKey.isBlank()) {
-            throw new IllegalArgumentException("Storage objectKey cannot be blank");
-        }
-        Path resolved = rootDir.resolve(objectKey).normalize();
+        String safeKey = StoragePort.normalizeAndValidateKey(objectKey);
+        Path resolved = rootDir.resolve(safeKey).normalize();
         if (!resolved.startsWith(rootDir)) {
             throw new SecurityException("Path traversal detected in storage objectKey");
         }

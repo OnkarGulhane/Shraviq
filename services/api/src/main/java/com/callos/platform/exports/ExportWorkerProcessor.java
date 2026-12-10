@@ -1,33 +1,34 @@
 package com.callos.platform.exports;
 
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Picks up queued {@link ExportJobEntity} records and sweeps expired export artifacts
- * asynchronously in background/worker mode (EXP-003, EXP-005).
+ * Picks up queued {@link ExportJobEntity} records via atomic {@code SKIP LOCKED} claiming
+ * and sweeps expired export artifacts asynchronously in worker/local-dev mode
+ * (EXP-003, EXP-005, ADR-004).
  */
 @Component
 public class ExportWorkerProcessor {
 
-    private final ExportJobRepository repository;
+    private static final int CLAIM_BATCH_SIZE = 10;
+
     private final ExportService exportService;
 
-    public ExportWorkerProcessor(ExportJobRepository repository, ExportService exportService) {
-        this.repository = repository;
+    public ExportWorkerProcessor(ExportService exportService) {
         this.exportService = exportService;
     }
 
     public int processPendingJobs() {
-        List<ExportJobEntity> queued =
-                repository.findTop10ByStatusOrderByCreatedAtAsc(ExportJobStatus.QUEUED);
+        List<UUID> claimedIds = exportService.claimQueuedJobIds(CLAIM_BATCH_SIZE);
         int processed = 0;
-        for (ExportJobEntity job : queued) {
-            exportService.processQueuedJob(job.getId());
+        for (UUID jobId : claimedIds) {
+            exportService.processClaimedJob(jobId);
             processed++;
         }
         exportService.expireStaleCompletedJobs();
@@ -36,10 +37,10 @@ public class ExportWorkerProcessor {
 
     @Configuration
     @EnableScheduling
-    @ConditionalOnProperty(
-            name = "app.exports.scheduler-enabled",
-            havingValue = "true",
-            matchIfMissing = true)
+    @ConditionalOnExpression(
+            "!'false'.equalsIgnoreCase('${app.exports.scheduler-enabled:}') "
+                    + "and ('worker'.equalsIgnoreCase('${app.mode:api}') "
+                    + "or 'true'.equalsIgnoreCase('${app.exports.scheduler-enabled:}'))")
     static class ExportSchedulingConfig {
 
         private final ExportWorkerProcessor processor;

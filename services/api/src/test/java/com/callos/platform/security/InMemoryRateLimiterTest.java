@@ -51,4 +51,40 @@ class InMemoryRateLimiterTest {
         current.set(current.get().plus(Duration.ofMinutes(16)));
         limiter.assertAllowed("auth:login", "1.2.3.4", 2, window);
     }
+
+    @Test
+    void evictsExpiredBucketsRespectingPerBucketWindowDurations() {
+        AtomicReference<Instant> current = new AtomicReference<>(Instant.parse("2026-12-10T10:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneId.of("UTC");
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return current.get();
+            }
+        };
+
+        InMemoryRateLimiter limiter = new InMemoryRateLimiter(mutableClock);
+        limiter.assertAllowed("short", "10.0.0.1", 5, Duration.ofMinutes(1));
+        limiter.assertAllowed("long", "10.0.0.2", 5, Duration.ofMinutes(30));
+        assertThat(limiter.trackedBucketCount()).isEqualTo(2);
+
+        // After 5 minutes: short bucket expires, long bucket stays active
+        current.set(current.get().plus(Duration.ofMinutes(5)));
+        limiter.evictExpiredBuckets(current.get());
+        assertThat(limiter.trackedBucketCount()).isEqualTo(1);
+
+        // After 31 more minutes: long bucket expires too
+        current.set(current.get().plus(Duration.ofMinutes(31)));
+        limiter.evictExpiredBuckets(current.get());
+        assertThat(limiter.trackedBucketCount()).isZero();
+    }
 }

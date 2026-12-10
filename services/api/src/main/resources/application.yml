@@ -66,3 +66,12 @@ app:
     from-address: ${EMAIL_FROM:noreply@callos.local}
     resend-api-key: ${RESEND_API_KEY:}
     resend-base-url: ${RESEND_BASE_URL:https://api.resend.com}
+  storage:
+    provider: ${STORAGE_PROVIDER:local}
+    local-dir: ${STORAGE_LOCAL_DIR:}
+    endpoint: ${STORAGE_ENDPOINT:}
+    bucket: ${STORAGE_BUCKET:}
+    region: ${STORAGE_REGION:auto}
+    access-key: ${STORAGE_ACCESS_KEY:}
+    secret-key: ${STORAGE_SECRET_KEY:}
+    path-style-access: ${STORAGE_PATH_STYLE_ACCESS:true}
