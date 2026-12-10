@@ -17,7 +17,9 @@
 | **Phase 5** | Reports, Excluded Phone Numbers & Asynchronous Export Jobs (`RPT-001`–`RPT-012`, `EXC-001`–`EXC-005`, `EXP-001`–`EXP-007`) | **Completed** | **Backend:** `mvn -o clean verify` passed `90/90` tests (`0` failures/errors/skipped; `132` main & `39` test Java files; `5` Flyway migrations validated; Spring Boot JAR built; includes Pre-Phase-6 R2 storage & `SKIP LOCKED` worker hardening). **Frontend:** `npm run lint`, `npm run typecheck`, `npm test` (`12` files / `38` tests), `npm run build` (`21` static routes) all exited `0`. |
 | **Phase 6** | Call Recording Storage, Consent, Playback & Transcription Foundation (`REC-001`–`REC-012`, `AI-001`–`AI-008`) | **Completed** | **Backend:** `mvn -o clean verify` passed `100/100` tests (`0` failures/errors/skipped; `156` main & `44` test Java files; `6` Flyway migrations validated; Spring Boot JAR rebuilt). **Frontend:** `npm run lint`, `npm run typecheck`, `npm test` (`13` files / `42` tests), `npm run build` (`22` static routes) all exited `0`. |
 | **Phase 7** | AI Call Summaries, Extracted Actions, Evaluation & Prompt-Injection Isolation (`AI-009`–`AI-017`, `ASEC-001`–`ASEC-008`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `108/108` tests (`0` failures/errors/skipped; `168` main & `48` test Java files; `7` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`13` files / `44` tests), `build` (`22` static routes) all exited `0`. |
-| **Phase 8** | Outbound Signed Webhooks, Delivery Retries & CRM Connectors (`R-02`, `TBD-016`) | **Pending PO Approval** | Waiting for Product Owner permission & `TBD-016` CRM connector selection |
+| **Phase 8** | Outbound Signed Webhooks, Delivery Retries & CRM Connectors (`R-02`, `TBD-016`, `INT-001`–`INT-015`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `116/116` tests (`0` failures/errors/skipped; `197` main & `52` test Java files; `8` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`14` files / `47` tests), `build` (`23` static routes) all exited `0`. |
+| **Phase 9** | Subscriptions, Billing, Plans & GST Invoicing (`BILL-001`–`BILL-015`, `TBD-014`, `TBD-015`) | **Completed** | **Backend (`services/api`):** `mvn -o clean verify` passed `122/122` tests (`0` failures/errors/skipped; `228` main & `55` test Java files; `9` Flyway migrations validated). **AI Service (`services/ai-service`):** `pytest -v` passed `6/6` tests. **Frontend (`apps/web`):** `lint`, `typecheck`, `test` (`15` files / `50` tests), `build` (`27/27` static pages across `25` routes) all exited `0`. |
+| **Phase 10** | Production Hardening, Security/Load Review & Launch Readiness (`TBD-017`–`TBD-019`) | **Pending PO Approval** | Waiting for Product Owner permission before starting Phase 10 |
 
 ---
 
@@ -101,6 +103,41 @@
 
 ---
 
+## Phase 8 Deliverables & Exit Gates
+- **Resolved Decisions (`ask_question`):**
+  - `TBD-016`: **Zoho CRM (via Zoho Flow)** selected as primary prebuilt CRM connector alongside automation webhook templates (**Zapier**, **Pabbly Connect**, **Make**) and **Custom Signed HTTPS Webhooks (`P0`)** (`LeadSquared`, `Odoo`, `B2B Bricks` represented in catalog).
+  - `R-02`: All 6 canonical SRS business events enabled (`call.created`, `call.updated`, `lead.status_changed`, `followup.created`, `opportunity.status_changed`, `transcript.completed`).
+- **Database Migration (`V8__webhooks_and_integrations.sql`):**
+  - Added `integrations`, `webhook_events`, `webhook_deliveries`, and `webhook_delivery_attempts` (validated via Flyway + Hibernate `validate`).
+- **Backend (`services/api`) — `116/116` tests passing:**
+  - `IntegrationProperties`, `PlatformBusinessEvent`/`PlatformEventPublisher` (`com.callos.platform.events` avoiding circular module dependencies), `IntegrationCatalogService`, `WebhookDestinationValidator` (`INT-013` SSRF & DNS-rebinding protection blocking HTTP, localhost, private/link-local/CGNAT/metadata IPs, obfuscated literals), `WebhookSecretCrypto` (AES-256-GCM encrypted secrets returning plaintext only once on creation/rotation), `WebhookSignatureService` (`t=<epoch>,v1=<hex>` HMAC-SHA256 replay-protected signatures), `WebhookHttpClientPort` + `JdkWebhookHttpClientAdapter`, `WebhookOutboundDispatcher`, `IntegrationService`, `WebhookDeliveryService` (`FOR UPDATE SKIP LOCKED` claims, bounded exponential backoff + jitter retries, `DEAD_LETTER`, manual replay preserving attempt history), `WebhookEventListener`, `WebhookWorkerProcessor`, `IntegrationsController`, plus event hooks across `CallEventSyncService`, `CallLogService`, `ContactService`, `FollowUpService`, `OpportunityService`, and `TranscriptionService`.
+  - Phase 8 new backend suites (`+8` tests): `WebhookDestinationValidatorTest` (2), `WebhookCryptoAndSignatureTest` (2), `WebhookDeliveryServiceTest` (3), `Phase8IntegrationsAndWebhooksIntegrationTest` (1).
+- **Frontend (`apps/web`) — `47/47` tests passing across `14` files:**
+  - Added `/integrations` ([page.tsx](apps/web/src/app/integrations/page.tsx)) with 4 health counters, `Connections` / `Delivery Log` / `Developers / API Reference` tabs, one-time signing secret reveal, test/pause/resume/rotate/disconnect actions, and manual replay controls; wired nav entries in [AppShell.tsx](apps/web/src/components/AppShell.tsx) and [dashboard/page.tsx](apps/web/src/app/dashboard/page.tsx).
+  - Added [IntegrationsPage.test.tsx](apps/web/src/app/integrations/__tests__/IntegrationsPage.test.tsx) (`2` tests), updated [AppShell.test.tsx](apps/web/src/components/__tests__/AppShell.test.tsx), and extended [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`15` tests).
+- **Contract & Docs:**
+  - Updated [openapi.yaml](packages/api-contracts/openapi.yaml) to `0.8.0-phase8` (`87` paths, `50` schemas), added `ADR-013` to [system-architecture-and-adrs.md](docs/architecture/system-architecture-and-adrs.md), and updated `.env.example`, [render.yaml](infra/deployment/render.yaml), and `phase-0-decisions.md`.
+
+---
+
+## Phase 9 Deliverables & Exit Gates
+- **Resolved Decisions (`ask_question`):**
+  - `TBD-014`: **Razorpay** primary gateway adapter (`RazorpayPaymentProviderAdapter` behind `PaymentProviderPort` + deterministic `MockPaymentProviderAdapter` for CI/offline tests); **18% GST added on subtotal** (`9% CGST + 9% SGST` intra-state relative to supplier state `Maharashtra` / `MH` vs `18% IGST` inter-state, `HALF_UP` in integer paise), sequential `INV-YYYYMM-NNNNNN` invoices (`SAC 998314`), and server-verified HMAC webhook activation only (`BILL-014`).
+  - `TBD-015`: Seeded `TRIAL` (`10` seats, `5 GB`, `300` mins), **`STARTER`** (`₹499`/seat/mo, `₹4,990`/seat/yr, `5 GB`, `300` mins/mo), **`GROWTH`** (`₹999`/seat/mo, `₹9,990`/seat/yr, `25 GB`, `1,500` mins/mo), capacity add-on packs (`ADDON_STORAGE_10GB` at `₹299/mo`, `ADDON_TRANSCRIPTION_500M` at `₹499/mo`), and **7-day grace period** (`PAST_DUE` -> `grace_until`) before blocking new capacity.
+- **Database Migration (`V9__billing_subscriptions_and_invoices.sql`):**
+  - Added `billing_plans`, `billing_addons`, `organization_subscriptions`, `payment_checkout_sessions`, `payment_transactions`, `billing_invoices`, and `billing_webhook_events` (validated via Flyway + Hibernate `validate`).
+- **Backend (`services/api`) — `122/122` tests passing:**
+  - `BillingProperties`, `SecurityConfig` permitting `/api/v1/billing/webhooks/**`, `EntitlementChecker` (`com.callos.platform.events` keeping zero circular dependencies) wired into `MemberAndInvitationService`, `RecordingService`, and `TranscriptionService` (`402` seat/storage/transcription entitlement limits + `409` downgrade conflict checks).
+  - `PaymentProviderPort` (`MockPaymentProviderAdapter`, `RazorpayPaymentProviderAdapter`), `GstTaxCalculator`, zero-dependency PDF 1.4 `InvoicePdfGenerator` storing generated GST invoice PDFs in `StoragePort`, `BillingEntitlementService`, `BillingService`, and `BillingController` (`/api/v1/billing/{subscription,checkout,subscription/cancel,payments,invoices,invoices/{id}/download-url,invoices/{id}/download,webhooks/gateway}`).
+  - Phase 9 new backend suites (`+6` tests): `BillingAdaptersAndEntitlementsTest` (`3`), `GstTaxCalculatorAndPdfTest` (`2`), `Phase9BillingAndInvoicesIntegrationTest` (`1`).
+- **Frontend (`apps/web`) — `50/50` tests passing across `15` files:**
+  - Added [BillingWorkspace.tsx](apps/web/src/components/BillingWorkspace.tsx) and routes `/billing`, `/billing/subscription`, `/billing/invoices`, `/billing/payments`; linked from [AppShell.tsx](apps/web/src/components/AppShell.tsx), [dashboard/page.tsx](apps/web/src/app/dashboard/page.tsx), and [settings/page.tsx](apps/web/src/app/settings/page.tsx) (`subscription` tab); added Zod schemas & GST invoice PDF blob downloader in [api-client.ts](apps/web/src/lib/api-client.ts).
+  - Added [BillingWorkspace.test.tsx](apps/web/src/components/__tests__/BillingWorkspace.test.tsx) (`2` tests), updated [AppShell.test.tsx](apps/web/src/components/__tests__/AppShell.test.tsx), and extended [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`16` tests).
+- **Contract & Docs:**
+  - Updated [openapi.yaml](packages/api-contracts/openapi.yaml) to `0.9.0-phase9` (`95` paths, `60` schemas), added `ADR-014` to [system-architecture-and-adrs.md](docs/architecture/system-architecture-and-adrs.md), updated `.env.example`, [render.yaml](infra/deployment/render.yaml), `README.md`, `PHASE_STATUS.md`, and `phase-0-decisions.md`.
+
+---
+
 ## Next Pending Step (Requires Explicit PO Approval)
-1. **Optional GitHub Sync & Live DB Check:** Commit & push Phases 6–7 to `OnkarGulhane/Shraviq` (`main`) and optionally run live PostgreSQL 17 / local `uvicorn` smoke check.
-2. **Product Owner Sign-Off** to start **Phase 8 (CRM Connectors, Signed Outbound Webhooks & Automation — `R-02`, `TBD-016`)**.
+1. **Optional CI & Live DB Check:** Verify GitHub Actions CI on `OnkarGulhane/Shraviq` (`main`) and optionally run live PostgreSQL 17 / Render staging verification.
+2. **Product Owner Sign-Off** to start **Phase 10 (Production Hardening, Security/Load Review & Launch Readiness — `TBD-017`, `TBD-018`, `TBD-019`)**.

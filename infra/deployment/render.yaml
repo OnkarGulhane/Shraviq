@@ -48,6 +48,16 @@ services:
         value: openai
       - key: OPENAI_LLM_MODEL
         value: gpt-4o-mini
+      - key: INTEGRATIONS_SECRET_ENCRYPTION_KEY
+        sync: false
+      - key: BILLING_PROVIDER
+        value: razorpay
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
 
   - type: worker
     name: callos-worker-staging
@@ -94,6 +104,8 @@ services:
         value: openai
       - key: OPENAI_LLM_MODEL
         value: gpt-4o-mini
+      - key: INTEGRATIONS_SECRET_ENCRYPTION_KEY
+        sync: false
 
 databases:
   - name: callos-postgres-staging

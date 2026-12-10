@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CallOS Platform API
-  version: 0.7.0-phase7
+  version: 0.9.0-phase9
   description: >
     Versioned REST API contract (`/api/v1`) for the AI-Powered Call Management &
     Conversation Intelligence Platform. Covers Phase 1 system health/info, Phase 2
@@ -11,8 +11,11 @@ info:
     Lead Statuses, Notes, Follow-ups, and Opportunities/Deals, Phase 5 Analytics
     Reports, Excluded Phone Numbers, and Sync/Async CSV/XLSX Exports, Phase 6
     Private Call Recording Storage, Consent Policy, Expiring Playback, Retention,
-    and Asynchronous Transcription Jobs, and Phase 7 Isolated AI Call Insights,
-    Prompt-Injection Guardrails, Inaccuracy Flagging, and Human-Approved CRM Follow-ups.
+    and Asynchronous Transcription Jobs, Phase 7 Isolated AI Call Insights,
+    Prompt-Injection Guardrails, Inaccuracy Flagging, and Human-Approved CRM Follow-ups,
+    Phase 8 Signed HTTPS Webhooks, SSRF Protection, Zoho CRM (Zoho Flow) &
+    Automation Connectors, Delivery Retries, and Replay, and Phase 9 Subscriptions,
+    Entitlements, Razorpay Checkouts, Verified Webhooks, and GST Invoice PDFs.
 servers:
   - url: http://localhost:8080/api/v1
     description: Local development server
@@ -33,6 +36,8 @@ tags:
   - name: Recordings
   - name: Transcription
   - name: AI Insights
+  - name: Integrations
+  - name: Billing
 paths:
   /system/health:
     get:
@@ -1183,6 +1188,381 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FollowUpView"
+  /integrations/catalog:
+    get:
+      tags: [Integrations]
+      summary: Get integration catalog, canonical R-02 webhook schemas, and 24h health counters
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Catalog, event specs, and org health metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogAndHealthResponse"
+  /integrations:
+    get:
+      tags: [Integrations]
+      summary: List configured organization integrations with masked credentials (INT-004)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Masked integrations list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/IntegrationView"
+    post:
+      tags: [Integrations]
+      summary: Create an integration connection; returns plaintext signing secret ONCE (UC-08)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIntegrationRequest"
+      responses:
+        "201":
+          description: Created integration with one-time plaintext signing secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedIntegrationView"
+  /integrations/{integrationId}:
+    patch:
+      tags: [Integrations]
+      summary: Update integration URL, events, auth headers, or connector config
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: integrationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateIntegrationRequest"
+      responses:
+        "200":
+          description: Updated masked integration view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationView"
+    delete:
+      tags: [Integrations]
+      summary: Disconnect an integration while preserving delivery history
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: integrationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Integration disconnected
+  /integrations/{integrationId}/pause:
+    post:
+      tags: [Integrations]
+      summary: Pause outbound deliveries for an integration (INT-003)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: integrationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Paused integration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationView"
+  /integrations/{integrationId}/resume:
+    post:
+      tags: [Integrations]
+      summary: Resume a paused or failed integration (INT-003)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: integrationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Resumed integration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationView"
+  /integrations/{integrationId}/rotate-secret:
+    post:
+      tags: [Integrations]
+      summary: Rotate HMAC signing secret and return new secret ONCE (INT-003, INT-004)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: integrationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Rotated secret returned once
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedIntegrationView"
+  /integrations/{integrationId}/test:
+    post:
+      tags: [Integrations]
+      summary: Send a signed synthetic test probe to verify endpoint connectivity (INT-003, UC-08)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: integrationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Probe latency and HTTP status result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestIntegrationResult"
+  /integrations/deliveries:
+    get:
+      tags: [Integrations]
+      summary: List paginated webhook delivery logs with status and diagnostics (INT-008)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: integrationId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string, enum: [QUEUED, SENDING, DELIVERED, RETRY_SCHEDULED, FAILED, DEAD_LETTER] }
+        - in: query
+          name: eventType
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Paginated webhook delivery logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryPageResponse"
+  /integrations/deliveries/{deliveryId}:
+    get:
+      tags: [Integrations]
+      summary: Get full delivery details, event payload, and immutable attempt history
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: deliveryId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Delivery detail with payload and attempt log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryDetailView"
+  /integrations/deliveries/{deliveryId}/replay:
+    post:
+      tags: [Integrations]
+      summary: Replay an eligible FAILED or DEAD_LETTER delivery cleanly (INT-011)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: deliveryId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Newly queued replay delivery linked to original failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryView"
+  /integrations/deliveries/process-pending:
+    post:
+      tags: [Integrations]
+      summary: Process queued/due webhook deliveries on demand
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Pending webhook deliveries processed
+  /billing/subscription:
+    get:
+      tags: [Billing]
+      summary: Get active subscription, independent quotas, plans, and capacity add-ons (BILL-001..005)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current subscription overview and commercial catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingOverviewResponse"
+  /billing/checkout:
+    post:
+      tags: [Billing]
+      summary: Initialize Razorpay or mock gateway checkout order without unlocking entitlements prematurely (BILL-006, BILL-014)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCheckoutRequest"
+      responses:
+        "201":
+          description: Checkout order created with GST tax calculation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSessionView"
+  /billing/subscription/cancel:
+    post:
+      tags: [Billing]
+      summary: Cancel subscription cleanly at period end (BILL-015)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 255 }
+      responses:
+        "200":
+          description: Updated subscription with cancelAtPeriodEnd flagged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionView"
+  /billing/payments:
+    get:
+      tags: [Billing]
+      summary: List payment transactions and refund statuses (BILL-009)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Organization payment transaction history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentTransactionView"
+  /billing/invoices:
+    get:
+      tags: [Billing]
+      summary: List GST invoices for the active organization (BILL-010)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Organization GST invoices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InvoiceView"
+  /billing/invoices/{invoiceId}/download-url:
+    post:
+      tags: [Billing]
+      summary: Issue short-lived authenticated download URL for GST invoice PDF (BILL-011, BILL-012)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: invoiceId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Expiring invoice download token URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceDownloadUrlView"
+  /billing/invoices/{invoiceId}/download:
+    get:
+      tags: [Billing]
+      summary: Download tenant-scoped GST invoice PDF using expiring token (BILL-011, BILL-012)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: invoiceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Binary application/pdf GST invoice
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+  /billing/webhooks/gateway:
+    post:
+      tags: [Billing]
+      summary: Server-verified idempotent payment provider webhook (BILL-007, BILL-008, DATA-008)
+      parameters:
+        - in: header
+          name: X-Razorpay-Signature
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Verified and idempotently processed billing webhook
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookProcessResult"
   /transcription-jobs:
     get:
       tags: [Transcription]
@@ -1832,3 +2212,344 @@ components:
         contentLabel: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    CreateIntegrationRequest:
+      type: object
+      required: [name, connectorType, endpointUrl, subscribedEvents]
+      properties:
+        name: { type: string, maxLength: 120 }
+        connectorType: { type: string, enum: [CUSTOM_WEBHOOK, ZOHO_CRM_FLOW, ZAPIER, PABBLY_CONNECT, MAKE, LEADSQUARED, ODOO, B2B_BRICKS] }
+        endpointUrl: { type: string, maxLength: 1024 }
+        subscribedEvents:
+          type: array
+          items: { type: string }
+        authHeaderName: { type: string, maxLength: 64, nullable: true }
+        authToken: { type: string, maxLength: 512, nullable: true }
+        config:
+          type: object
+          additionalProperties: { type: string }
+    UpdateIntegrationRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 120, nullable: true }
+        endpointUrl: { type: string, maxLength: 1024, nullable: true }
+        subscribedEvents:
+          type: array
+          items: { type: string }
+          nullable: true
+        authHeaderName: { type: string, maxLength: 64, nullable: true }
+        authToken: { type: string, maxLength: 512, nullable: true }
+        config:
+          type: object
+          additionalProperties: { type: string }
+          nullable: true
+    IntegrationHealthCounters:
+      type: object
+      required: [activeConnections, pausedConnections, deliveredLast24h, failedLast24h, inQueueCount]
+      properties:
+        activeConnections: { type: integer }
+        pausedConnections: { type: integer }
+        deliveredLast24h: { type: integer }
+        failedLast24h: { type: integer }
+        inQueueCount: { type: integer }
+    CatalogEntry:
+      type: object
+      required: [connectorType, displayName, category, availability, priority, description, setupInstructions, supportsAuthHeader]
+      properties:
+        connectorType: { type: string }
+        displayName: { type: string }
+        category: { type: string }
+        availability: { type: string }
+        priority: { type: string }
+        description: { type: string }
+        setupInstructions: { type: string }
+        supportsAuthHeader: { type: boolean }
+    EventDescriptor:
+      type: object
+      required: [eventType, description, samplePayloadJson]
+      properties:
+        eventType: { type: string }
+        description: { type: string }
+        samplePayloadJson: { type: string }
+    CatalogAndHealthResponse:
+      type: object
+      required: [health, catalog, supportedEvents, schemaVersion, verificationGuideMarkdown]
+      properties:
+        health:
+          $ref: "#/components/schemas/IntegrationHealthCounters"
+        catalog:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogEntry"
+        supportedEvents:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventDescriptor"
+        schemaVersion: { type: string }
+        verificationGuideMarkdown: { type: string }
+    IntegrationView:
+      type: object
+      required: [id, name, connectorType, status, endpointUrl, subscribedEvents, signingSecretMasked, config, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        connectorType: { type: string }
+        status: { type: string, enum: [ACTIVE, PAUSED, FAILED, DISCONNECTED] }
+        endpointUrl: { type: string }
+        subscribedEvents:
+          type: array
+          items: { type: string }
+        signingSecretMasked: { type: string }
+        authHeaderName: { type: string, nullable: true }
+        authTokenMasked: { type: string, nullable: true }
+        config:
+          type: object
+          additionalProperties: { type: string }
+        lastTestedAt: { type: string, format: date-time, nullable: true }
+        lastTestStatus: { type: string, nullable: true }
+        lastTestMessage: { type: string, nullable: true }
+        lastDeliveryAt: { type: string, format: date-time, nullable: true }
+        lastDeliveryStatus: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreatedIntegrationView:
+      type: object
+      required: [integration, signingSecret]
+      properties:
+        integration:
+          $ref: "#/components/schemas/IntegrationView"
+        signingSecret: { type: string }
+    TestIntegrationResult:
+      type: object
+      required: [integration, success, latencyMs, responseCategory, safeDiagnostic]
+      properties:
+        integration:
+          $ref: "#/components/schemas/IntegrationView"
+        success: { type: boolean }
+        httpStatus: { type: integer, nullable: true }
+        latencyMs: { type: integer }
+        responseCategory: { type: string }
+        safeDiagnostic: { type: string }
+    WebhookDeliveryView:
+      type: object
+      required: [id, integrationId, integrationName, connectorType, webhookEventId, eventType, status, attemptCount, maxAttempts, nextAttemptAt, replayCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        integrationId: { type: string, format: uuid }
+        integrationName: { type: string }
+        connectorType: { type: string }
+        webhookEventId: { type: string, format: uuid }
+        eventType: { type: string }
+        status: { type: string, enum: [QUEUED, SENDING, DELIVERED, RETRY_SCHEDULED, FAILED, DEAD_LETTER] }
+        attemptCount: { type: integer }
+        maxAttempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time }
+        lastAttemptAt: { type: string, format: date-time, nullable: true }
+        lastHttpStatus: { type: integer, nullable: true }
+        lastLatencyMs: { type: integer, nullable: true }
+        responseCategory: { type: string, nullable: true }
+        safeErrorMessage: { type: string, nullable: true }
+        replayedFromDeliveryId: { type: string, format: uuid, nullable: true }
+        replayCount: { type: integer }
+        deliveredAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DeliveryPageResponse:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookDeliveryView"
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+    DeliveryAttemptView:
+      type: object
+      required: [id, attemptNumber, replay, responseCategory, attemptedAt]
+      properties:
+        id: { type: string, format: uuid }
+        attemptNumber: { type: integer }
+        replay: { type: boolean }
+        httpStatus: { type: integer, nullable: true }
+        latencyMs: { type: integer, nullable: true }
+        responseCategory: { type: string }
+        safeDiagnostic: { type: string, nullable: true }
+        attemptedAt: { type: string, format: date-time }
+    DeliveryDetailView:
+      type: object
+      required: [delivery, schemaVersion, payloadJson, attempts]
+      properties:
+        delivery:
+          $ref: "#/components/schemas/WebhookDeliveryView"
+        schemaVersion: { type: string }
+        payloadJson: { type: string }
+        attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeliveryAttemptView"
+    CreateCheckoutRequest:
+      type: object
+      required: [checkoutType]
+      properties:
+        checkoutType: { type: string, enum: [PLAN_CHANGE, ADDON_PURCHASE, SEAT_ADDON] }
+        planCode: { type: string, maxLength: 40, nullable: true }
+        billingCycle: { type: string, enum: [MONTHLY, ANNUAL], nullable: true }
+        seatCount: { type: integer, minimum: 1, maximum: 1000, nullable: true }
+        addonCode: { type: string, maxLength: 48, nullable: true }
+        quantity: { type: integer, minimum: 1, maximum: 50, nullable: true }
+    SubscriptionView:
+      type: object
+      required: [id, planCode, billingCycle, status, seatLimit, usedSeats, totalStorageBytes, usedStorageBytes, totalTranscriptionMinutes, usedTranscriptionMinutes, currentPeriodStart, currentPeriodEnd, cancelAtPeriodEnd]
+      properties:
+        id: { type: string, format: uuid }
+        planCode: { type: string }
+        billingCycle: { type: string, enum: [MONTHLY, ANNUAL] }
+        status: { type: string, enum: [TRIALING, ACTIVE, PAST_DUE, CANCELLED, EXPIRED] }
+        seatLimit: { type: integer }
+        usedSeats: { type: integer }
+        baseStorageBytes: { type: integer }
+        addonStorageBytes: { type: integer }
+        totalStorageBytes: { type: integer }
+        usedStorageBytes: { type: integer }
+        baseTranscriptionMinutes: { type: integer }
+        addonTranscriptionMinutes: { type: integer }
+        totalTranscriptionMinutes: { type: integer }
+        usedTranscriptionMinutes: { type: integer }
+        currentPeriodStart: { type: string, format: date-time }
+        currentPeriodEnd: { type: string, format: date-time }
+        graceUntil: { type: string, format: date-time, nullable: true }
+        cancelAtPeriodEnd: { type: boolean }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+    PlanView:
+      type: object
+      required: [code, displayName, description, monthlyPricePerSeatPaise, annualPricePerSeatPaise, currency, includedSeats, includedStorageBytes, includedTranscriptionMinutes, currentPlan, selectable]
+      properties:
+        code: { type: string }
+        displayName: { type: string }
+        description: { type: string }
+        monthlyPricePerSeatPaise: { type: integer }
+        annualPricePerSeatPaise: { type: integer }
+        currency: { type: string }
+        includedSeats: { type: integer }
+        includedStorageBytes: { type: integer }
+        includedTranscriptionMinutes: { type: integer }
+        currentPlan: { type: boolean }
+        selectable: { type: boolean }
+    AddonView:
+      type: object
+      required: [code, displayName, description, addonType, monthlyPricePaise, currency, storageDeltaBytes, transcriptionMinutesDelta]
+      properties:
+        code: { type: string }
+        displayName: { type: string }
+        description: { type: string }
+        addonType: { type: string }
+        monthlyPricePaise: { type: integer }
+        currency: { type: string }
+        storageDeltaBytes: { type: integer }
+        transcriptionMinutesDelta: { type: integer }
+    BillingOverviewResponse:
+      type: object
+      required: [subscription, availablePlans, availableAddons, activeProvider, sellerLegalName, sellerGstin, sellerState]
+      properties:
+        subscription:
+          $ref: "#/components/schemas/SubscriptionView"
+        availablePlans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanView"
+        availableAddons:
+          type: array
+          items:
+            $ref: "#/components/schemas/AddonView"
+        activeProvider: { type: string }
+        sellerLegalName: { type: string }
+        sellerGstin: { type: string }
+        sellerState: { type: string }
+    CheckoutSessionView:
+      type: object
+      required: [id, checkoutType, subtotalPaise, cgstPaise, sgstPaise, igstPaise, taxTotalPaise, totalPaise, currency, provider, providerOrderId, providerKeyId, checkoutMode, status, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        checkoutType: { type: string, enum: [PLAN_CHANGE, ADDON_PURCHASE, SEAT_ADDON] }
+        targetPlanCode: { type: string, nullable: true }
+        targetBillingCycle: { type: string, nullable: true }
+        targetSeatCount: { type: integer, nullable: true }
+        addonCode: { type: string, nullable: true }
+        addonQuantity: { type: integer }
+        subtotalPaise: { type: integer }
+        cgstPaise: { type: integer }
+        sgstPaise: { type: integer }
+        igstPaise: { type: integer }
+        taxTotalPaise: { type: integer }
+        totalPaise: { type: integer }
+        currency: { type: string }
+        provider: { type: string }
+        providerOrderId: { type: string }
+        providerKeyId: { type: string }
+        checkoutMode: { type: string }
+        status: { type: string, enum: [CREATED, PAID, FAILED, EXPIRED] }
+        expiresAt: { type: string, format: date-time }
+    PaymentTransactionView:
+      type: object
+      required: [id, provider, providerPaymentId, amountPaise, refundedPaise, currency, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        checkoutSessionId: { type: string, format: uuid, nullable: true }
+        provider: { type: string }
+        providerPaymentId: { type: string }
+        providerOrderId: { type: string, nullable: true }
+        amountPaise: { type: integer }
+        refundedPaise: { type: integer }
+        currency: { type: string }
+        paymentMethod: { type: string, nullable: true }
+        status: { type: string, enum: [CREATED, PENDING, PAID, FAILED, REFUNDED, PARTIALLY_REFUNDED] }
+        failureCode: { type: string, nullable: true }
+        failureReason: { type: string, nullable: true }
+        paidAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    InvoiceView:
+      type: object
+      required: [id, invoiceNumber, status, sellerLegalName, sellerGstin, sellerState, buyerName, lineDescription, sacCode, currency, subtotalPaise, cgstRateBps, cgstPaise, sgstRateBps, sgstPaise, igstRateBps, igstPaise, taxTotalPaise, totalPaise, issuedAt]
+      properties:
+        id: { type: string, format: uuid }
+        paymentTransactionId: { type: string, format: uuid, nullable: true }
+        invoiceNumber: { type: string }
+        status: { type: string, enum: [ISSUED, PAID, VOID, REFUNDED] }
+        sellerLegalName: { type: string }
+        sellerGstin: { type: string }
+        sellerState: { type: string }
+        buyerName: { type: string }
+        buyerGstin: { type: string, nullable: true }
+        buyerState: { type: string, nullable: true }
+        lineDescription: { type: string }
+        sacCode: { type: string }
+        currency: { type: string }
+        subtotalPaise: { type: integer }
+        cgstRateBps: { type: integer }
+        cgstPaise: { type: integer }
+        sgstRateBps: { type: integer }
+        sgstPaise: { type: integer }
+        igstRateBps: { type: integer }
+        igstPaise: { type: integer }
+        taxTotalPaise: { type: integer }
+        totalPaise: { type: integer }
+        paymentMethod: { type: string, nullable: true }
+        issuedAt: { type: string, format: date-time }
+    InvoiceDownloadUrlView:
+      type: object
+      required: [downloadUrl, filename, expiresAt]
+      properties:
+        downloadUrl: { type: string }
+        filename: { type: string }
+        expiresAt: { type: string, format: date-time }
+    WebhookProcessResult:
+      type: object
+      required: [accepted, duplicateIgnored, processingStatus, eventId]
+      properties:
+        accepted: { type: boolean }
+        duplicateIgnored: { type: boolean }
+        processingStatus: { type: string }
+        eventId: { type: string }
+        invoiceId: { type: string, format: uuid, nullable: true }

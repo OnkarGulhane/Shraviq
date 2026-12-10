@@ -60,7 +60,7 @@ cd services/api
 mvn verify
 mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
-Phase 1–7 endpoints (`http://localhost:8080`):
+Phase 1–9 endpoints (`http://localhost:8080`):
 - Liveness / Readiness: `GET /actuator/health/liveness`, `GET /actuator/health/readiness`
 - API Health / Info: `GET /api/v1/system/health`, `GET /api/v1/system/info`
 - Auth & Sessions: `/api/v1/auth/{register,login,refresh,logout,switch-organization,me,password/*}`
@@ -70,10 +70,12 @@ Phase 1–7 endpoints (`http://localhost:8080`):
 - Reports & Exports (Phase 5): `/api/v1/reports/{summary,call-history,excluded-numbers}`, `GET /api/v1/exports`, `/api/v1/exports/{reports,{id},{id}/download-url,{id}/download,process-pending}`
 - Recordings & Transcription (Phase 6): `/api/v1/recordings/{upload-session,quota,{id},{id}/upload,{id}/complete,{id}/playback-url,{id}/stream,{id}/retention,{id}/transcription-jobs,{id}/transcript}`, `/api/v1/transcription-jobs/{,{id},{id}/retry,{id}/cancel,process-pending}`
 - AI Call Insights (Phase 7): `/api/v1/recordings/{id}/insights/{,generate,flag,apply-follow-up}`
+- Integrations & Webhooks (Phase 8): `/api/v1/integrations/{catalog,,{id},{id}/pause,{id}/resume,{id}/rotate-secret,{id}/test,deliveries,deliveries/{id},deliveries/{id}/replay,deliveries/process-pending}`
+- Subscriptions, Billing & GST Invoices (Phase 9): `/api/v1/billing/{subscription,checkout,subscription/cancel,payments,invoices,invoices/{id}/download-url,invoices/{id}/download,webhooks/gateway}`
 - Swagger UI (local/dev only): `http://localhost:8080/swagger-ui.html`
 
 ### 4. Frontend (`apps/web`)
-Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes Phase 5 `/reports` and Phase 6 `/recordings` workspaces):
+Copy `apps/web/.env.example` to `apps/web/.env.local`, install packages, and run checks (includes `/reports`, `/recordings`, `/integrations`, and `/billing/*` workspaces):
 ```bash
 cd apps/web
 npm install

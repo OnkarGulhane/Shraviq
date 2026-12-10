@@ -1,9 +1,9 @@
 # Shraviq (CallOS) — Project Progress, Technical Debt & Resume Tracker
 
-**Last Updated:** 2026-12-10 (17:52 IST)  
-**Repository:** `OnkarGulhane/Shraviq` ([github.com/OnkarGulhane/Shraviq](https://github.com/OnkarGulhane/Shraviq))  
-**Working Branch:** `main` (`3ecb292` pushed through Pre-Phase-6 hardening; **Phases 6 & 7 completed locally — ready to commit & push**)  
-**Current Milestone:** **Phase 7 Completed** | **Next Gate:** **Phase 8 (Awaiting Product Owner Approval)**
+- **Last Updated:** 2026-12-10 (19:20 IST)
+- **Repository:** `OnkarGulhane/Shraviq` ([github.com/OnkarGulhane/Shraviq](https://github.com/OnkarGulhane/Shraviq))
+- **Working Branch:** `main` (Phases 0–9 committed & synced)
+- **Current Milestone:** **Phase 9 Completed** | **Next Gate:** **Phase 10 (Awaiting Product Owner Approval)**
 
 ---
 
@@ -12,12 +12,12 @@
 | Dimension | Current State |
 | :--- | :--- |
 | **Product / Scope** | AI-Powered Call Management & Conversation Intelligence Platform for Sales & Inside-Sales SMB Teams |
-| **Completed Phases** | **Phases 0–7** (Foundation, Multi-Org RBAC Auth, Android Companion & Call Sync, CRM/Deals, Reports/Exports + R2 `StoragePort`, Recording Storage/Playback/Transcription, and AI Call Insights & Prompt-Injection Isolation) |
-| **Paused / Next Phase** | **Phase 8** — Outbound Signed Webhooks, Delivery Retries & CRM Connectors (`R-02`, `TBD-016` — **Requires PO Sign-Off**) |
-| **Backend Verification (`services/api`)** | **PASS** — `mvn.cmd -o clean verify` (`108/108` tests passing, `0` failures/errors/skipped, `168` main Java files, `48` test Java files, `7` Flyway migrations validated, JAR built) |
+| **Completed Phases** | **Phases 0–9** (Foundation, Multi-Org RBAC Auth, Android Companion & Call Sync, CRM/Deals, Reports/Exports + R2 `StoragePort`, Recording Storage/Playback/Transcription, AI Call Insights & Prompt-Injection Isolation, Signed Webhooks & CRM Connectors, and Subscriptions, Billing, Plans & GST Invoicing) |
+| **Paused / Next Phase** | **Phase 10** — Production Hardening, Security/Load Review & Launch Readiness (`TBD-017`–`TBD-019` — **Requires PO Sign-Off**) |
+| **Backend Verification (`services/api`)** | **PASS** — `mvn.cmd -o clean verify` (`122/122` tests passing, `0` failures/errors/skipped, `228` main Java files, `55` test Java files, `9` Flyway migrations validated, JAR built) |
 | **AI Service Verification (`services/ai-service`)** | **PASS** — `python -m pytest -v` (`6/6` tests passing, FastAPI + Pydantic v2 strict JSON & injection filter verification) |
-| **Frontend Verification (`apps/web`)** | **PASS** — `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (`13` test files / `44` tests passing), `npm.cmd run build` (`22/22` static routes) |
-| **OpenAPI Contract (`packages/api-contracts`)** | **`0.7.0-phase7`** — `76` paths, `37` schemas (YAML syntax verified) |
+| **Frontend Verification (`apps/web`)** | **PASS** — `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (`15` test files / `50` tests passing), `npm.cmd run build` (`27/27` static pages across `25` routes) |
+| **OpenAPI Contract (`packages/api-contracts`)** | **`0.9.0-phase9`** — `95` paths, `60` schemas (YAML syntax verified) |
 | **Android Companion (`apps/android`)** | Implemented (`24` files); JVM unit tests wired in [ci.yml](.github/workflows/ci.yml) (`android` job); not run locally because `ANDROID_HOME` is absent on dev machine |
 
 ---
@@ -34,30 +34,31 @@
 | **Phase 5** | Analytics Reports, Excluded Phone Numbers & Sync/Async CSV/XLSX Exports | **Completed** | `V5__reports_excluded_numbers_and_exports.sql`, `StoragePort` + `LocalPrivateStorageAdapter`, Owner/Admin Excluded Numbers, org-timezone & working-hours `ReportsService`, `TabularExportWriter` (CSV + JDK OpenXML XLSX), sync (`<= 1,000` rows) & async (`> 1,000` to `100,000` rows) `ExportJob` lifecycle + expiring token download URLs, `/reports` P0+P1 tabs (`ADR-010`) |
 | **Phase 6** | Call Recording Storage, Consent, Playback & Transcription Foundation | **Completed** | `V6__recordings_and_transcription.sql`, `AudioValidationService` (MIME + magic bytes + SHA-256), `RecordingService` (`USER_UPLOAD`/`AUTHORIZED_DEVICE_SYNC`/`ADMIN_IMPORT`, consent attestation, quotas, short-lived playback stream, `LEGAL_HOLD`), `TranscriptionPort` (`DeepgramTranscriptionAdapter`, `OpenAiWhisperTranscriptionAdapter`, `MockTranscriptionAdapter`), SRS §10.1 `TranscriptionService` + `SKIP LOCKED` worker, `/recordings` & `/settings` UI (`ADR-011`) |
 | **Phase 7** | AI Call Summaries, Extracted Actions, Prompt-Injection Isolation & Quality Evals | **Completed** | `V7__ai_call_insights.sql`, FastAPI `services/ai-service` (`6/6` pytest), `AiInsightSecurityGuard`, `CallInsightsPort` (`Mock`/`FastApiAiService`/`OpenAi`), `AiInsightsService`/`Controller`, post-STT trigger, cascade delete, `/recordings` separated AI Insights UI & human-approved Follow-up (`ADR-012`) |
-| **Phase 8** | Outbound Signed Webhooks, Delivery Retries & CRM Connectors | **Pending PO Approval** | Requires `TBD-016` prebuilt CRM connector choice & PO sign-off (`R-02`) |
-| **Phase 9** | Subscriptions, Billing, Plans & GST Invoicing | **Planned** | Requires `TBD-014` (payment gateway/tax) and `TBD-015` (commercial plans/quotas) |
-| **Phase 10–11** | Production Hardening, Load Testing, SLA/DR & Provider Scaling | **Planned** | Requires `TBD-017`–`TBD-019` (retention, load profile, availability/RTO/RPO) |
+| **Phase 8** | Outbound Signed Webhooks, Delivery Retries & CRM Connectors | **Completed** | `V8__webhooks_and_integrations.sql`, SSRF & DNS-rebinding guard (`INT-013`), AES-256-GCM secret encryption (`INT-004`), HMAC-SHA256 signing (`INT-006/007`), `Zoho CRM (Zoho Flow)` + automation templates + Custom HTTPS Webhook, all 6 `R-02` event triggers, `FOR UPDATE SKIP LOCKED` retry/replay worker, `/integrations` UI (`ADR-013`) |
+| **Phase 9** | Subscriptions, Entitlements, Payment Gateway & GST Invoicing | **Completed** | `V9__billing_subscriptions_and_invoices.sql`, Razorpay/Mock `PaymentProviderPort`, `GstTaxCalculator` (`9% CGST + 9% SGST` / `18% IGST` in paise), zero-dependency `InvoicePdfGenerator` backed by `StoragePort`, `EntitlementChecker` quotas across invites/storage/transcription + `7`-day grace period, HMAC-verified webhook activation (`BILL-014`), `/billing/{subscription,invoices,payments}` UI (`ADR-014`) |
+| **Phase 10–11** | Production Hardening, Load Testing, SLA/DR & Provider Scaling | **Pending PO Approval** | Requires `TBD-017`–`TBD-019` (retention, load profile, availability/RTO/RPO) & PO sign-off |
 
 ---
 
 ## 3. Git History & Current Repository Footprint
 
-### Phases 6 & 7 Changeset (Uncommitted Local Workspace — Ready for Commit & Push)
-- **Migrations:** [V6__recordings_and_transcription.sql](services/api/src/main/resources/db/migration/V6__recordings_and_transcription.sql), [V7__ai_call_insights.sql](services/api/src/main/resources/db/migration/V7__ai_call_insights.sql)
-- **Backend (`services/api`):**
-  - Phase 6: `RecordingProperties`, `TranscriptionProperties`, `Organization*` recording consent/quota policy, `CallEventEntity.setRecordingAvailable`, `Recording*`, `AudioValidationService`, `RecordingsController`, `TranscriptionPort`, `Deepgram`/`OpenAiWhisper`/`Mock` adapters, `Transcription*`, `TranscriptionsController`, plus `5` Phase 6 test suites (`+10` -> `100/100`).
-  - Phase 7: `AiProperties`, `AiInsightStatus`, `CallAiInsightEntity`, `CallAiInsightRepository`, `AiInsightSecurityGuard`, `CallInsightsPort` (`Mock`/`FastApiAiService`/`OpenAi`), `AiInsightsService`, `AiInsightsController`, post-STT wiring in `TranscriptionService`, cascade cleanup & `aiScore`/`aiInsightStatus` projection in `RecordingService`, plus `4` Phase 7 test suites (`+8` -> `108/108`).
-- **AI Microservice (`services/ai-service`):** FastAPI + Pydantic v2 extractor app (`app/{main,schemas,security,providers}.py`), pytest security/schema suite (`6/6`), `ci.yml` `ai-service` job.
-- **Frontend (`apps/web`):** `/recordings` workspace + visually separated `AI Call Insights` viewer with human-approved Follow-up trigger & inaccuracy flagging, [RecordingsPage.test.tsx](apps/web/src/app/recordings/__tests__/RecordingsPage.test.tsx) (`4` tests), `/settings` consent policy, `/calls` deep link, `AppShell` & `dashboard`, `api-client.ts` & tests (`44/44`).
-- **Contracts & Docs:** `openapi.yaml` (`0.7.0-phase7`, `76` paths, `37` schemas), `PHASE_STATUS.md`, `phase-0-decisions.md`, `privacy-consent-retention-assumptions.md`, `system-architecture-and-adrs.md` (`ADR-011`, `ADR-012`), `.env.example`, `render.yaml`, `ci.yml`, `README.md`, `progress.md`
+### Phase 9 Changeset (Subscriptions, Billing & GST Invoicing)
+- **Migration:** [V9__billing_subscriptions_and_invoices.sql](services/api/src/main/resources/db/migration/V9__billing_subscriptions_and_invoices.sql) (`billing_plans` `TRIAL`/`STARTER`/`GROWTH`, `billing_addons`, `organization_subscriptions`, `payment_checkout_sessions`, `payment_transactions`, `billing_invoices`, `billing_webhook_events`).
+- **Backend (`services/api`):** `BillingProperties`, `SecurityConfig` webhook exemption, `EntitlementChecker` (`com.callos.platform.events`) wired into `MemberAndInvitationService`/`RecordingService`/`TranscriptionService`, `com.callos.platform.billing` (`PaymentProviderPort`, `RazorpayPaymentProviderAdapter`, `MockPaymentProviderAdapter`, `GstTaxCalculator`, `InvoicePdfGenerator`, `BillingEntitlementService`, `BillingService`), `BillingController`, plus `3` Phase 9 test suites (`+6` -> `122/122`).
+- **Frontend (`apps/web`):** [BillingWorkspace.tsx](apps/web/src/components/BillingWorkspace.tsx) & `/billing/{,subscription,invoices,payments}`, [BillingWorkspace.test.tsx](apps/web/src/components/__tests__/BillingWorkspace.test.tsx) (`2` tests), `AppShell`/`dashboard`/`settings` links, [api-client.ts](apps/web/src/lib/api-client.ts) & [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`15` files / `50` tests, `27/27` static pages across `25` routes).
+- **Contracts & Docs:** `openapi.yaml` (`0.9.0-phase9`, `95` paths, `60` schemas), `PHASE_STATUS.md`, `phase-0-decisions.md` (`TBD-014`, `TBD-015`), `system-architecture-and-adrs.md` (`ADR-014`), `.env.example`, `render.yaml`, `README.md`, `progress.md`.
 
-### Prior Pushed History (`origin/main` through `3ecb292`)
-- `3ecb292` — `chore(infra,docs): update storage/worker config, render blueprint, and progress tracker`
-- `2c3fc9c` — `fix(api): add R2/S3 StoragePort adapter, SKIP LOCKED worker claiming, and rate limiter eviction`
-- `bf26ae7` — `chore(contracts,docs): update OpenAPI 0.5.0-phase5, PHASE_STATUS, and progress tracker`
-- `52eb9a4` — `feat(web): implement Phase 5 Reports workspace, unit tests, and export drawer`
-- `e64046a` — `feat(api): add Phase 5 reports, excluded numbers, and sync/async CSV/XLSX exports`
-- `f5caa5a` — `docs(phase5): record Phase 5 decisions, metric formulas, and ADR-010`
+### Phase 8 Changeset (Outbound Signed Webhooks & CRM Connectors)
+- **Migration:** [V8__webhooks_and_integrations.sql](services/api/src/main/resources/db/migration/V8__webhooks_and_integrations.sql)
+- **Backend (`services/api`):** `IntegrationProperties`, `com.callos.platform.events` (`PlatformBusinessEvent`, `PlatformEventPublisher`, `SpringPlatformEventPublisher`), `com.callos.platform.integrations` (`Integration*`, `WebhookDestinationValidator`, `WebhookSecretCrypto`, `WebhookSignatureService`, `WebhookHttpClientPort`, `JdkWebhookHttpClientAdapter`, `WebhookOutboundDispatcher`, `WebhookDeliveryService`, `WebhookEventListener`, `WebhookWorkerProcessor`), `IntegrationsController`, `R-02` triggers in `CallEventSyncService`/`CallLogService`/`ContactService`/`FollowUpService`/`OpportunityService`/`TranscriptionService`, plus `4` Phase 8 test suites (`+8` -> `116/116`).
+- **Frontend (`apps/web`):** `/integrations` ([page.tsx](apps/web/src/app/integrations/page.tsx), [IntegrationsPage.test.tsx](apps/web/src/app/integrations/__tests__/IntegrationsPage.test.tsx)), `AppShell` & `dashboard` links, [api-client.ts](apps/web/src/lib/api-client.ts) & [api-client.test.ts](apps/web/src/lib/__tests__/api-client.test.ts) (`14` files / `47` tests, `23` static routes).
+- **Contracts & Docs:** `openapi.yaml` (`0.8.0-phase8`, `87` paths, `50` schemas), `PHASE_STATUS.md`, `phase-0-decisions.md` (`TBD-016`), `system-architecture-and-adrs.md` (`ADR-013`), `.env.example`, `render.yaml`, `README.md`, `progress.md`.
+
+### Prior Pushed History (`origin/main` through `db2b0af`)
+- `db2b0af` — `chore(contracts,ci,docs): update OpenAPI 0.7.0, CI pipeline, Render blueprint, and trackers`
+- `fc145c8` — `feat(web): implement Phase 6-7 recordings, transcripts, and AI insights UI`
+- Phase 6–7 Backend + AI Service (`V6`, `V7`, `services/ai-service`) & Decision Docs (`11baa2f`)
+- `3ecb292` / `2c3fc9c` — Pre-Phase-6 R2 storage & `SKIP LOCKED` hardening
 
 ---
 
@@ -77,9 +78,9 @@
 | :--- | :--- | :--- | :--- |
 | **`TBD-004`, `TBD-006`** | Recording consent & STT/LLM vendors | **Phase 6 / 7** | **Approved by PO (2026-12-10)** — External legal copy review before Phase 10 compliance claims |
 | **`TBD-001`** | Final product domain/brand (`app.<domain>`, `api.<domain>`) | Launch | Using repo `Shraviq` / code slug `callos` |
-| **`TBD-016`** | First prebuilt CRM connector | Phase 8 | Deferred |
-| **`TBD-014`, `TBD-015`** | Payment gateway, GST/tax rules, plan quotas/pricing | Phase 9 | Deferred |
-| **`TBD-017`–`TBD-019`** | Data retention periods, load profile, availability/RTO/RPO | Phase 10 | Deferred |
+| **`TBD-016`** | First prebuilt CRM connector | Phase 8 | **Approved by PO (2026-12-10)** — `ZOHO_CRM_FLOW` + automation webhook templates + Custom HTTPS Webhooks |
+| **`TBD-014`, `TBD-015`** | Payment gateway, GST/tax rules, plan quotas/pricing | Phase 9 | **Approved by PO (2026-12-10)** — Razorpay (`PaymentProviderPort`), 18% GST (`CGST+SGST`/`IGST`), `STARTER`/`GROWTH` + add-ons + `7`-day grace period |
+| **`TBD-017`–`TBD-019`** | Data retention periods, load profile, availability/RTO/RPO | Phase 10 | Pending PO Approval |
 
 ---
 
@@ -102,19 +103,19 @@
 
 - **Backend (`e:\callos\services\api`):**
   - Command: `mvn.cmd -f "e:\callos\services\api\pom.xml" -o clean verify`
-  - Result: **`Tests run: 108, Failures: 0, Errors: 0, Skipped: 0`**, `168` main & `48` test Java files, Flyway validated `7` migrations (`V1`–`V7`), `BUILD SUCCESS`, Spring Boot JAR repackaged.
+  - Result: **`Tests run: 122, Failures: 0, Errors: 0, Skipped: 0`**, `228` main & `55` test Java files, Flyway validated `9` migrations (`V1`–`V9`), `BUILD SUCCESS`, Spring Boot JAR repackaged.
 - **AI Microservice (`e:\callos\services\ai-service`):**
   - Command: `python -m pytest -v`
   - Result: **`6 passed`**, `0` warnings/failures (internal token auth, sales extraction, delimiter-escape/injection blocking, strict schema validation `422`, OpenAI JSON schema mock transport, transcript-redacted logging).
 - **Frontend (`e:\callos\apps\web`):**
   - Commands: `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`
-  - Result: ESLint `0` warnings/errors, `tsc --noEmit` exit `0`, Vitest **`13` files / `44` tests passing**, Next.js production build **`22/22` static routes** built cleanly.
+  - Result: ESLint `0` warnings/errors, `tsc --noEmit` exit `0`, Vitest **`15` files / `50` tests passing**, Next.js production build **`27/27` static pages across `25` routes** built cleanly.
 - **API Contract (`e:\callos\packages\api-contracts\openapi.yaml`):**
-  - Python `yaml.safe_load` check passed: version `0.7.0-phase7`, `76` paths, `37` component schemas.
+  - Python `yaml.safe_load` check passed: version `0.9.0-phase9`, `95` paths, `60` component schemas (plus `ci.yml` & `render.yaml` YAML validated).
 
 ---
 
 ## 7. Quick Resume Checklist
 
-1. **Optional GitHub Sync & Live DB Verification:** Commit and push Phases 6 & 7 to `OnkarGulhane/Shraviq` (`main`), and optionally run local PostgreSQL 17 (`pg_isready` port `5432`) / Render staging smoke verification.
-2. **Product Owner Approval for Phase 8:** Explicitly approve starting **Phase 8 (CRM Connectors, Signed Outbound Webhooks & Automation — `R-02`, `TBD-016`)**.
+1. **Optional Live DB / Staging Verification:** Verify GitHub Actions CI run for `OnkarGulhane/Shraviq` (`main`), and optionally run local PostgreSQL 17 (`pg_isready` port `5432`) / Render staging smoke verification (`BILLING_PROVIDER=razorpay`, `AI_INSIGHTS_PROVIDER`).
+2. **Product Owner Approval for Phase 10:** Explicitly approve starting **Phase 10 (Production Hardening, Security/Load Review & Launch Readiness — `TBD-017`, `TBD-018`, `TBD-019`)**.
