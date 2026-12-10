@@ -21,10 +21,10 @@
 
 1. **No Silent / Covert Recording (`DEV-015`):** The Android app shall never bypass OS security or record silently without clear notice/consent controls.
 2. **Metadata-Only Resilience (`DEV-014`):** Core workflows (Call Logs, Contacts, Follow-ups, Opportunities, Reports) must work cleanly with call metadata alone if recording is unavailable or legally disabled for a tenant.
-3. **Consent Modes to Review with Legal Counsel (`TBD-004`):**
-   - Organization-level recording notice/consent acknowledgment before enabling audio upload/storage.
-   - Explicit consent/source metadata flag stored on each `Recording` entity (`PRD §10`: `consent/retention state`).
-   - Clear policy for user-uploaded external audio vs. device-recorded audio.
+3. **Approved MVP Consent Workflow (`TBD-004` — Phase 6 PO Decision):**
+   - Organization-level `recording_enabled` toggle, admin-editable `recording_consent_notice` copy, and mandatory `consent_attested = true` check before issuing upload sessions or completing uploads.
+   - Explicit consent/source/retention metadata (`consent_attested`, `consent_notice_snapshot`, `source_type`, `retention_state`) persisted on every `Recording` record (`PRD §10`, `REC-001`, `REC-008`).
+   - Clear separation between `USER_UPLOAD` external audio, `AUTHORIZED_DEVICE_SYNC`, and `ADMIN_IMPORT` sources (external legal counsel review remains required prior to commercial compliance claims in Phase 10).
 4. **Compliance Claim Boundary (`NFR-PRIV-007`):** Do not advertise legal compliance (DPDP Act, Indian telecom/DOT rules, GST compliance) until external legal and tax reviews are formally signed off.
 
 ---

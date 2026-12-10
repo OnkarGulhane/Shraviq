@@ -101,7 +101,8 @@ flowchart TB
 - **Approved MVP Strategy (`TBD-003`):** **Call metadata first + user-uploaded recordings**. Android device-captured call recording remains disabled/marked unsupported (`DEV-006`, `DEV-014`) unless explicitly verified per device/OS combination with legal consent (`TBD-004`).
 
 ### ADR-008: AI STT/LLM Providers & Prompt-Injection Isolation (`TBD-005`, `TBD-006`, `ASEC-001..008`)
-- **Status:** `Partially Approved (Language = English Locked; Vendor Selection Phase 6/7)`
+- **Status:** `Approved (Phase 6/7 Vendor Lock: Deepgram STT + OpenAI LLM; Language = English)`
+- **Approved Providers (`TBD-006`):** **Deepgram** (STT via `TranscriptionPort`) + **OpenAI** (LLM summarization/insights in Phase 7; OpenAI Whisper also supported behind `TranscriptionPort`), paired with deterministic `mock` adapters for local/offline verification.
 - **Approved Initial Language (`TBD-005`):** **English** for MVP-1 transcription and AI evaluation. Hindi, Marathi, and code-switched Hinglish/Minglish move to P1/P2 expansion.
 - **Security Controls:** Transcript text enters strictly inside a delimited untrusted data block; LLM has **zero** tools, DB access, or network access; output must pass strict Pydantic JSON schema validation before persistence.
 
@@ -117,3 +118,15 @@ flowchart TB
 - **Consistent Reporting (`RPT-003`, `TBD-007`, `TBD-022`):** Single shared `ReportsService` evaluation engine computes Summary metrics, Call Type distribution, Employee Summaries (working/non-working hours per org schedule), and P1 breakdowns (`Day-wise`, `Hourly`, `Monthly`, `Never Attended`, `Not Picked Up`, `Unique Clients`) over matching RBAC-scoped `CallEvent` rows after filtering out `excluded_phone_numbers`.
 - **Excluded Numbers (`EXC-001`–`EXC-005`):** Managed exclusively by Owner/Admin (`SETTINGS_MANAGE`), stores raw input + E.164 normalized value, writes audit logs, and filters **Reports & report exports only** retroactively.
 - **Async Export Jobs (`EXP-001`–`EXP-007`, `TBD-020`):** Supports `CSV` and OpenXML `XLSX`. Requests up to `1,000` rows stream synchronously; larger requests (up to `100,000` rows) enqueue durable `export_jobs` (`QUEUED -> PROCESSING -> COMPLETED | FAILED | EXPIRED`) processed in background/worker mode, storing artifacts behind `StoragePort` (`ADR-005`) and issuing authenticated expiring download tokens (`24h` TTL).
+
+### ADR-011: Phase 6 Recording Storage, Consent Attestation & Transcription Jobs (`REC-*`, `AI-001`–`AI-008`)
+- **Status:** `Approved (Phase 6 Baseline)`
+- **Consent & Policy (`TBD-004`, `DEV-015`):** Organizations manage `recording_enabled`, customizable `recording_consent_notice`, byte storage quotas (`REC-011`), and retention windows (`REC-009`). Every uploaded or device-synced recording requires explicit `consent_attested = true` and persists an immutable `consent_notice_snapshot`.
+- **Private Storage & Validation (`REC-001`–`REC-012`):** Upload sessions validate permissions, quota, source capability, file size, MIME type, binary magic-byte signatures, and SHA-256 checksums before marking `AVAILABLE` behind `StoragePort` (`LocalPrivateStorageAdapter` or Cloudflare R2 `S3CompatibleStorageAdapter`). Playback uses short-lived expiring tokens with audit logging and no public URLs.
+- **Async Transcription Jobs (`AI-001`–`AI-008`, SRS §10.1):** Supports `PENDING -> QUEUED -> PROCESSING -> COMPLETED | FAILED | NO_VOICE | CANCELLED`, duplicate active job prevention (`AI-004`), `FOR UPDATE SKIP LOCKED` worker claiming (`ADR-004`), bounded retry (`FAILED -> QUEUED`), and strict separation of verbatim `transcripts` from Phase 7 AI summaries (`AI-009`).
+
+### ADR-012: Phase 7 AI Call Insights, Prompt-Injection Isolation & Human-in-the-Loop CRM Actions (`AI-009`–`AI-017`, `ASEC-001`–`ASEC-008`)
+- **Status:** `Approved (Phase 7 Baseline)`
+- **Architecture (`services/ai-service` + `services/api`):** Python FastAPI internal microservice (`services/ai-service`) encapsulates server-side prompt templates (`callos-insights-v1`), untrusted transcript XML fencing, OpenAI structured-output / deterministic mock extraction, Pydantic validation, and prompt-injection/secret-leak sanitizers; `services/api` connects via `CallInsightsPort` (`ai-service` HTTP, direct `openai`, or `mock` adapters).
+- **Separation & Reproducibility (`AI-009`, `AI-012`, `AI-014`):** AI interpretations persist in `call_ai_insights` linked to immutable `transcripts`, recording `provider`, `model_version`, `prompt_template_version`, `schema_version`, `ai_generated=true`, and user inaccuracy flags.
+- **Zero Autonomous Mutations (`ASEC-005`, `ASEC-006`):** AI has no DB, shell, or tool access and never mutates CRM/Deals directly; `suggested_next_steps` require explicit human approval through `/api/v1/recordings/{recordingId}/insights/apply-follow-up` guarded by `FOLLOWUPS_MANAGE` RBAC checks.

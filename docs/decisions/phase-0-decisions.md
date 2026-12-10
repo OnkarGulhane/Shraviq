@@ -35,6 +35,9 @@
 | **TBD-020 — Export Formats & Async Threshold** | **CSV + XLSX**, synchronous download up to **1,000 rows**, queued async `ExportJob` above **1,000 rows** (max **100,000 rows**) | Implemented via private `StoragePort`, background worker, and expiring download token. |
 | **RPT-007 — Analytical Tabs Scope** | Deliver P0 (`Summary`, `Employee Summary`, `Call History`) plus P1 tabs (`Day-wise`, `Hourly`, `Monthly`, `Never Attended`, `Not Picked Up`, `Unique Clients`) in Phase 5 | Shared filters applied consistently across cards, charts, tables, and exports. |
 | **EXC-001 / EXC-003 — Excluded Numbers Access** | **Owner and Admin only (`SETTINGS_MANAGE`)**, applied retroactively to **Reports and report exports only** | Excluded numbers remain visible in Call Logs and Contacts per `TBD-008/021`. |
+| **TBD-004 — Recording Notice & Consent Workflow** | **Org-level recording policy toggle + admin-editable disclosure text + mandatory per-upload/device consent attestation flag** stored on every `Recording` entity (`REC-001`, `DEV-015`) | Enforced before issuing recording upload sessions and visible in Settings & upload drawers. |
+| **TBD-006 — STT & LLM Provider Stack** | **Deepgram (STT) + OpenAI (LLM)** behind vendor-neutral `TranscriptionPort` / AI adapter interfaces (with deterministic `mock` adapter for local/test) | Decouples backend orchestration (`ADR-008`) for Phase 6 STT transcription and Phase 7 AI summaries/insights. |
+| **Phase 6 Scope (`REC-*`, `AI-001`–`008`)** | Full SRS Phase 6: private audio upload/validation, quota & consent gating, short-lived playback URLs, retention/legal hold, plus async `TranscriptionJob` lifecycle & transcript viewer | Defers AI call summaries/scorecards/evals (`AI-009`–`017`) cleanly to Phase 7. |
 
 ---
 
@@ -43,14 +46,11 @@
 | ID | Topic | Required By | Current Status |
 |---|---|---|---|
 | **TBD-001** | Final product name, domain (`app.<domain>`, `api.<domain>`), and brand assets | **Phase 1 / Launch** | Using `Shraviq` repository slug (`callos` technical code slug) |
-| **TBD-004** | Call recording notice/consent workflow & upload attestation copy | **Phase 0 / Phase 6** | Pending PO + Legal review |
 
 ---
 
-## 3. Later-Phase TBDs (Tracked, Non-Blocking for Phase 1)
+## 3. Later-Phase TBDs (Tracked, Non-Blocking for Phase 6)
 
-- `TBD-006`: Exact STT & LLM vendor selection (Phase 6/7)
-- `TBD-013`: Email provider & notification delivery rules (Phase 2)
 - `TBD-014`: Payment gateway, GST/tax calculation, invoice numbering, refunds, proration (Phase 9)
 - `TBD-015`: Commercial plan names, prices, quotas, add-on packs, grace period (Phase 9)
 - `TBD-016`: First prebuilt CRM connector selection (Phase 8)
