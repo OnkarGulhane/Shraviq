@@ -48,6 +48,18 @@ import {
   uploadRecordingBytes,
 } from "../api-client";
 
+async function readBlobText(blob: Blob): Promise<string> {
+  if (typeof (blob as { text?: unknown }).text === "function") {
+    return (blob as { text: () => Promise<string> }).text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
 describe("api-client", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -274,13 +286,9 @@ describe("api-client", () => {
         }),
       }),
     );
-    expect(blob).toBeInstanceOf(Blob);
-    const csvText = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsText(blob);
-    });
+    expect(blob.size).toBeGreaterThan(0);
+    expect(blob.type).toContain("text/csv");
+    const csvText = await readBlobText(blob);
     expect(csvText).toContain("+919876543210");
 
     fetchMock.mockResolvedValueOnce(
@@ -675,7 +683,9 @@ describe("api-client", () => {
     expect(immediate.kind).toBe("immediate");
     if (immediate.kind === "immediate") {
       expect(immediate.fileName).toBe("call-history.csv");
-      expect(immediate.blob).toBeInstanceOf(Blob);
+      expect(immediate.blob.size).toBeGreaterThan(0);
+      expect(immediate.blob.type).toContain("text/csv");
+      expect(await readBlobText(immediate.blob)).toContain("INCOMING");
     }
 
     const queued = await requestReportExport(

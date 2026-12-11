@@ -1,0 +1,21 @@
+title = "CallOS / Shraviq Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist documented env variable names, placeholders, HTTP header names, and deterministic test literals"
+regexTarget = "secret"
+regexes = [
+  '''^[A-Z][A-Z0-9_]{5,}$''',
+  '''^(?:local-dev|test-suite|test-razorpay)-[a-z0-9-]+$''',
+  '''^whsec_(?:one_time_plaintext_value|rotated_2|test_signing_secret_123|rzp_live)$''',
+  '''^sk_test_(?:123|openai)$''',
+  '''^rzp_test_(?:id|secret|mock_key)$''',
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^(?:X-[A-Za-z-]+|Content-Security-Policy)$''',
+  '''^(?:authorizationService|tokenCryptoService|AuthService\.UserSessionView|process\.env\.NEXT_PUBLIC_API_BASE_URL|app\.exports\.scheduler-enabled=true|test/pause/resume/rotate/disconnect)$''',
+  '''^(?:fetch|list|create|replay|download|upload|flag|apply|complete|select|target)[A-Z][A-Za-z0-9]+$''',
+  '''^(?:pdfStorageKey|storageObjectKey|replacedByTokenHash|credentialHash|credentialRepository|pairingTokenRepository|passwordResetTokenRepository|DeviceCredentialStore|CallSyncRepository)$''',
+  '''^(?:authToken|uploadToken|playbackToken|downloadToken|refreshToken|passwordResetToken)(?:Hash|Ciphertext|Last4|ExpiresAt|TtlSeconds)$''',
+]
