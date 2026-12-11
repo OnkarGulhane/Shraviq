@@ -1,6 +1,6 @@
 # CallOS (Shraviq) Threat Model & Production Security Review (Phase 10)
 
-**Scope:** `apps/web` (Next.js 15), `services/api` (Spring Boot 3.3.4 API & Worker), `services/ai-service` (Python FastAPI), PostgreSQL 16/17, Cloudflare R2 Private Object Storage, Razorpay Payment Webhooks, Outbound Signed Webhooks, and `apps/android` Companion.  
+**Scope:** `apps/web` (Next.js 15), `services/api` (Spring Boot 3.5.16 API & Worker), `services/ai-service` (Python FastAPI), PostgreSQL 16/17, Cloudflare R2 Private Object Storage, Razorpay Payment Webhooks, Outbound Signed Webhooks, and `apps/android` Companion.  
 **References:** PRD §11, §14, §15 (`Phase 10`), SRS §6.4 (`NFR-SEC-001`–`018`), §6.5 (`NFR-PRIV-001`–`007`).
 
 ---

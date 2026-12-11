@@ -1,0 +1,18 @@
+# Scoped Trivy suppressions (ONLY for verified-unused code paths; Phase 11 targets Spring Boot 4 / Next.js 16)
+vulnerabilities:
+  - id: CVE-2026-47884
+    paths:
+      - "services/api/pom.xml"
+    statement: "Spring Framework 6.x XsltView SSRF/RCE; CallOS uses pure JSON REST controllers and zero XsltView rendering (fixed upstream only in Spring Framework 7 / Spring Boot 4)."
+  - id: GHSA-pc63-qcmh-9cmg
+    paths:
+      - "services/api/pom.xml"
+    statement: "Alias for CVE-2026-47884 (unused XsltView)."
+  - id: CVE-2026-47890
+    paths:
+      - "services/api/pom.xml"
+    statement: "Spring Framework 6.x SSE view-fragment stream corruption; CallOS does not use SSE or view fragments (fixed upstream only in Spring Framework 7 / Spring Boot 4)."
+  - id: GHSA-j9f9-w8pj-32f8
+    paths:
+      - "services/api/pom.xml"
+    statement: "Alias for CVE-2026-47890 (unused SSE view fragments)."

@@ -13,7 +13,7 @@
 Web Client (apps/web — Next.js 15 / React 19 / TypeScript, Vercel)
    │  HTTPS JSON /api/v1 (In-memory Access JWT + HttpOnly Refresh Cookie)
    ▼
-Core Backend & Worker (services/api — Java 21 / Spring Boot 3.3.4 Modular Monolith, Render Docker)
+Core Backend & Worker (services/api — Java 21 / Spring Boot 3.5.16 Modular Monolith, Render Docker)
    ├── --app.mode=api      (REST API, auth, RBAC, webhooks, billing, ops diagnostics; schedulers OFF)
    ├── --app.mode=worker   (FOR UPDATE SKIP LOCKED pollers: exports, STT, webhooks, retention)
    ├── PostgreSQL 16/17    (Flyway V1–V10, tenant-scoped by organization_id, rate_limit_counters)
