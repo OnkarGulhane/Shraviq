@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
 const apiOrigin = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+const useHttpsUpgrade = isProd && apiOrigin.startsWith("https://");
 
 const cspDirectives = [
   "default-src 'self'",
@@ -16,7 +17,7 @@ const cspDirectives = [
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  ...(isProd ? ["upgrade-insecure-requests"] : []),
+  ...(useHttpsUpgrade ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
 const nextConfig: NextConfig = {
