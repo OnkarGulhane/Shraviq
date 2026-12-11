@@ -2,7 +2,7 @@
 
 **Phase:** Phase 0 Baseline  
 **Sources:** PRD v2.0 (§9.5, §19) & SRS v1.0 (§5.3, §5.4, §6.5, §15)  
-**Status:** Draft for Product Owner & Legal Review
+**Status:** PO Baselines Approved (`TBD-004`, `TBD-014`, `TBD-017`); External Legal & CA Sign-Off Pending (`NFR-PRIV-007`)
 
 ---
 
@@ -57,7 +57,7 @@
 ## 5. Indian Tax, GST & Billing Assumptions (`TBD-014`, `TBD-015`)
 
 - GSTIN format validation (`SET-002`, `PRD §5.10`) does not constitute external GST verification unless separately integrated.
-- Invoice numbering (`FY/ORG/SEQ`), CGST/SGST vs. IGST split based on seller vs. buyer state, currency rounding, proration on mid-cycle seat changes, and refund/credit-note rules must be confirmed with a CA/finance advisor before Phase 9 goes live.
+- Invoice numbering (implemented as sequential `INV-YYYYMM-NNNNNN` in `ADR-014`), CGST/SGST vs. IGST split based on seller vs. buyer state, currency rounding, proration on mid-cycle seat changes, and refund/credit-note rules must be confirmed with a CA/finance advisor before Phase 9 goes live commercially (`NFR-PRIV-007`).
 
 ---
 
@@ -69,7 +69,7 @@ These discrepancies between PRD v2.0 and SRS v1.0 must be resolved and aligned b
 |---|---|---|---|---|
 | **R-01** | **Billing Priority (`BILL`)** | P0 = entitlement/data model; P1 = live gateway, add-ons, auto-invoices (`§4.1`, `§4.2`, `§5.9`) | `BILL-006..012` (payment session, callbacks, GST invoices, PDFs) marked **P0**, scheduled in **Phase 9** (`§3.13`, `§14`) | **`APPROVED`:** Launch MVP-1 after Phase 5/7 with seeded/manual plan entitlements (`P0`); live payment gateway & GST invoices ship in Phase 9 (`P1`). |
 | **R-02** | **Webhook Event Names** | `deal.closed` (`§5.8` line 333) | `opportunity.status_changed` + `followup.created` (`§3.12` lines 1540–1542) | **`APPROVED`:** Standardize on SRS event names (`opportunity.status_changed` + `followup.created`). |
-| **R-03** | **Contact Merge Priority** | P0 (`§5.4` line 236, Phase 4 line 1017) | `CRM-006` marked **P1** (`§3.6` line 922) | **`APPROVED`:** Keep duplicate detection (`CRM-005`) in P0; audited contact merge (`CRM-006`) ships in **P1**. |
+| **R-03** | **Contact Merge Priority** | P0 (`§5.4` line 236, Phase 4 line 1017) | `CRM-006` marked **P1** (`§3.6` line 922) | **`APPROVED (Phase 4 Update)`:** PO approved delivering both duplicate detection (`CRM-005`) and audited contact merge (`CRM-006`) together in **Phase 4** (`phase-0-decisions.md`). |
 | **R-04** | **`NotificationPreference` Entity** | Listed in `§10` Initial Data Model & `§5.10` (P0) | `SET-006` marked **P1** and omitted from `§5.1` entity table | **`APPROVED`:** Keep `NotificationPreference` in logical ERD; deliver UI/notification workflows in **P1** (`SET-006`). |
 | **R-05** | **Phone Number Masking Setting** | Mentioned in `§5.3` Call Logs | `CALL-016` marked **P0** (`should`), absent from `ORG-003`/`SET-*` | **`APPROVED`:** Add `phone_masking_enabled` (and format rule) to Organization Settings (`P0`). |
 | **R-06** | **Appendix A Duplicate Entry** | `Opportunities Closed` listed twice (`§Appendix A` lines 1319 & 1324) | Single clean entry | Clean editorial duplicate on next PRD revision. |

@@ -30,10 +30,16 @@ Deploy via Docker (`infra/docker/api.Dockerfile`) or the Blueprint at [render.ya
      - `DB_USER=<db_user>`
      - `DB_PASSWORD=<db_password>`
      - `CORS_ALLOWED_ORIGINS=https://staging-app.<your-domain>` (exact origin list; never `*`)
-     - `LOG_FORMAT=json`
+     - `APP_WEB_BASE_URL=https://staging-app.<your-domain>`, `COOKIE_SECURE=true`
+     - `JWT_SECRET=<min-32-byte-random-secret>`, `INTEGRATIONS_SECRET_ENCRYPTION_KEY=<32-byte-aes-key>` (required by `ProductionReadinessValidator` on both `api` and `worker` services)
+     - `EMAIL_PROVIDER=resend`, `EMAIL_FROM=<verified-sender>`, `RESEND_API_KEY=<resend-key>`
+     - `LOG_FORMAT=json`, `RATE_LIMIT_PROVIDER=jdbc`, `SECURITY_FAIL_ON_INSECURE_DEFAULTS=true`
      - `STORAGE_PROVIDER=r2`, `STORAGE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `STORAGE_BUCKET=<bucket>`, `STORAGE_REGION=auto`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PATH_STYLE_ACCESS=true` (required on both `api` and `worker` services so `api` reads signed export/recording artifacts stored by `worker`)
+     - `TRANSCRIPTION_PROVIDER=deepgram`, `DEEPGRAM_API_KEY`, `AI_INSIGHTS_PROVIDER=openai`, `OPENAI_API_KEY` (or deploy `services/ai-service` separately and set `AI_INSIGHTS_PROVIDER=ai-service`, `AI_SERVICE_BASE_URL`, `AI_INTERNAL_SERVICE_TOKEN`)
+     - `BILLING_PROVIDER=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `BILLING_SELLER_LEGAL_NAME`, `BILLING_SELLER_GSTIN`, `BILLING_SELLER_STATE`
+     - `EXPORTS_SCHEDULER_ENABLED=false`, `TRANSCRIPTION_SCHEDULER_ENABLED=false`, `INTEGRATIONS_SCHEDULER_ENABLED=false`, `OPS_RETENTION_SCHEDULER_ENABLED=false` (keep all background schedulers off on `api` replicas)
 3. **Background Worker (`worker` service):**
-   - Shares `infra/docker/api.Dockerfile` with command override `--app.mode=worker` (which automatically enables background export/media pollers with `FOR UPDATE SKIP LOCKED` claiming; `api` replicas leave schedulers off).
+   - Shares `infra/docker/api.Dockerfile` with command override `--app.mode=worker` (which runs export, transcription, webhook, and retention pollers with `EXPORTS_SCHEDULER_ENABLED=true`, `TRANSCRIPTION_SCHEDULER_ENABLED=true`, `INTEGRATIONS_SCHEDULER_ENABLED=true`, `OPS_RETENTION_SCHEDULER_ENABLED=true`). Set the same `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `INTEGRATIONS_SECRET_ENCRYPTION_KEY`, `DATABASE_*`, `STORAGE_*`, and AI/email env vars on `worker` so `ProductionReadinessValidator` and async jobs succeed.
 4. **TLS & Custom Domains:** Attach `api-staging.<your-domain>` with enforced HTTPS.
 
 ---

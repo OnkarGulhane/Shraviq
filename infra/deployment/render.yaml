@@ -1,5 +1,5 @@
 # Render Blueprint (Staging / Production Reference)
-# Note: Replace placeholder domains and set secrets via Render Dashboard only.
+# Note: Replace placeholder domains (TBD-001) and set secrets via Render Dashboard only.
 services:
   - type: web
     name: callos-api-staging
@@ -22,8 +22,20 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: APP_WEB_BASE_URL
+        value: https://staging-app.example.com
       - key: CORS_ALLOWED_ORIGINS
         value: https://staging-app.example.com
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: EMAIL_FROM
+        value: noreply@example.com
+      - key: RESEND_API_KEY
+        sync: false
       - key: STORAGE_PROVIDER
         value: r2
       - key: STORAGE_ENDPOINT
@@ -38,20 +50,27 @@ services:
         sync: false
       - key: STORAGE_PATH_STYLE_ACCESS
         value: "true"
+      - key: EXPORTS_SCHEDULER_ENABLED
+        value: "false"
+      - key: TRANSCRIPTION_SCHEDULER_ENABLED
+        value: "false"
+      - key: INTEGRATIONS_SCHEDULER_ENABLED
+        value: "false"
+      - key: OPS_RETENTION_SCHEDULER_ENABLED
+        value: "false"
       - key: TRANSCRIPTION_PROVIDER
         value: deepgram
       - key: DEEPGRAM_API_KEY
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      # Defaults to direct OpenAI adapter; switch to ai-service + AI_SERVICE_BASE_URL/AI_INTERNAL_SERVICE_TOKEN if deploying services/ai-service separately.
       - key: AI_INSIGHTS_PROVIDER
         value: openai
       - key: OPENAI_LLM_MODEL
         value: gpt-4o-mini
       - key: INTEGRATIONS_SECRET_ENCRYPTION_KEY
         sync: false
-      - key: OPS_RETENTION_SCHEDULER_ENABLED
-        value: "true"
       - key: BILLING_PROVIDER
         value: razorpay
       - key: RAZORPAY_KEY_ID
@@ -59,6 +78,12 @@ services:
       - key: RAZORPAY_KEY_SECRET
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: BILLING_SELLER_LEGAL_NAME
+        sync: false
+      - key: BILLING_SELLER_GSTIN
+        sync: false
+      - key: BILLING_SELLER_STATE
         sync: false
       - key: DB_POOL_MAX_SIZE
         value: "20"
@@ -98,6 +123,18 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: APP_WEB_BASE_URL
+        value: https://staging-app.example.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://staging-app.example.com
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: EMAIL_FROM
+        value: noreply@example.com
+      - key: RESEND_API_KEY
+        sync: false
       - key: STORAGE_PROVIDER
         value: r2
       - key: STORAGE_ENDPOINT
@@ -112,6 +149,14 @@ services:
         sync: false
       - key: STORAGE_PATH_STYLE_ACCESS
         value: "true"
+      - key: EXPORTS_SCHEDULER_ENABLED
+        value: "true"
+      - key: TRANSCRIPTION_SCHEDULER_ENABLED
+        value: "true"
+      - key: INTEGRATIONS_SCHEDULER_ENABLED
+        value: "true"
+      - key: OPS_RETENTION_SCHEDULER_ENABLED
+        value: "true"
       - key: TRANSCRIPTION_PROVIDER
         value: deepgram
       - key: DEEPGRAM_API_KEY
@@ -124,7 +169,13 @@ services:
         value: gpt-4o-mini
       - key: INTEGRATIONS_SECRET_ENCRYPTION_KEY
         sync: false
-      - key: OPS_RETENTION_SCHEDULER_ENABLED
+      - key: DB_POOL_MAX_SIZE
+        value: "20"
+      - key: DB_POOL_MIN_IDLE
+        value: "5"
+      - key: RATE_LIMIT_PROVIDER
+        value: jdbc
+      - key: SECURITY_FAIL_ON_INSECURE_DEFAULTS
         value: "true"
 
 databases:

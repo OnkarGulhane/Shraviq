@@ -1,6 +1,6 @@
 # Phase 0 Decisions & TBD Register Log
 
-**Updated:** 2026-12-08  
+**Updated:** 2026-12-11  
 **Sources:** SRS §15 (`TBD-001`–`TBD-022`), PRD §19, and Product Owner Phase 0 Decisions
 
 ---

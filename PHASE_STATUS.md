@@ -53,7 +53,7 @@
   - `EXC-001` / `EXC-003`: **Owner & Admin only** manage Excluded Phone Numbers, applied retroactively to Reports and report exports (`TBD-008`, `TBD-021`).
 - **Database Migration (`V5__reports_excluded_numbers_and_exports.sql`):**
   - Added `excluded_phone_numbers` and `export_jobs` tables (validated via Flyway + Hibernate `validate`).
-- **Backend (`services/api`) — `78/78` tests passing:**
+- **Backend (`services/api`) — `78/78` core Phase 5 tests passing (`90/90` with pre-Phase-6 R2 & `SKIP LOCKED` worker hardening):**
   - `StoragePort` + `LocalPrivateStorageAdapter` (path-traversal-guarded private storage), `ExcludedPhoneNumberService` (E.164 normalization + audit logs), `ReportsService` / `ReportsController` (timezone-aware analytics, working-hours windowing, RBAC scoping, phone masking), `TabularExportWriter` (CSV + zero-dependency JDK OpenXML `.xlsx` generator), `ExportService` + `ExportWorkerProcessor` / `ExportsController` (sync/async job lifecycle + token-scoped expiring download URLs), and `OpportunityService` conversion formula alignment (`TBD-007`).
   - Phase 5 new backend test suites: `ExcludedPhoneNumberServiceTest` (2), `ReportsServiceFormulaTest` (1), `LocalPrivateStorageAdapterTest` (1), `TabularExportWriterTest` (1), `ExportServiceTest` (2), `Phase5ReportsAndExportsIntegrationTest` (1).
 - **Frontend (`apps/web`) — `38/38` tests passing across `12` files:**

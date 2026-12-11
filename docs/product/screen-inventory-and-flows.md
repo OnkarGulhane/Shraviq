@@ -2,7 +2,7 @@
 
 **Phase:** Phase 0 Baseline  
 **Sources:** PRD v2.0 (§3, §5, §12, §13, Appendix A) & SRS v1.0 (§1.4, §3, §4.1, §9, Appendix A)  
-**Status:** Approved baseline (awaiting Phase 0 exit sign-off)
+**Status:** Implemented baseline across Phases 2–10 (core workspace routes delivered)
 
 ---
 
@@ -42,7 +42,7 @@
 - **Table Columns (Screenshot-derived):** Contact details, owner/employee, total calls, total duration, last call timestamp, deal-close count, current deal status, `Close Deal` / `Reopen Deal` action.
 - **Rules:** Closing requires outcome (`CLOSED_WON` / `CLOSED_LOST`), timestamp, and optional/configured reason; reopening preserves full `OpportunityStatusHistory`.
 
-### 2.5 Transcribe & AI Insights (`/ai/transcribe`, `/ai/insights`) — Phase 6/7 (`REC-001..012`, `AI-001..017`, `ASEC-001..008`)
+### 2.5 Recordings, Transcription & AI Insights (`/recordings`; spec logical flows `/ai/transcribe`, `/ai/insights`) — Phase 6/7 (`REC-001..012`, `AI-001..017`, `ASEC-001..008`)
 - **Table Columns (Screenshot-derived):** `Date`, `Employee`, `Phone Number`, `Contact`, `Call Duration`, `Status` (`Pending`, `Queued`, `Processing`, `Completed`, `Failed`, `No Voice`, `Cancelled`), `Score` (P1/optional), actions: `Transcribe`, `Play`, `View`.
 - **Detail View:** Clearly separates verbatim **Transcript** (timestamped segments, language, provider/model version) from **AI-Generated Interpretation** (summary, conversation purpose, customer intent, key topics, objections/concerns, commitments, suggested next steps, explainable scorecard in P1).
 - **Controls:** Explicit AI-generated disclaimer, "Flag Inaccuracy" feedback action (`AI-012`), bounded retry for eligible failures (`AI-008`), duplicate-job guard (`AI-004`).
@@ -67,11 +67,11 @@
 - **Devices:** Enrolled Android devices (`device_id`, model, OS version, app version, assigned employee, `PENDING_PAIRING` / `ACTIVE` / `INACTIVE` / `REVOKED`, last seen, last sync), generate short-lived pairing token, revoke device credential.
 - **Audit Logs:** Append-only filterable security & state-change log (`AUD-001..006`).
 
-### 2.9 Settings (`/settings`) — Phase 2 (`SET-001..008`, `ORG-003`)
-- **Tabs (Screenshot-derived):** `Organization`, `Change Password`, `Subscription`, `Invoice`, `Email Notifications` (`SET-006` confirmed P1 per `R-04`).
+### 2.9 Settings (`/settings`) — Phase 2 / 6 / 10 (`SET-001..008`, `ORG-003`, `TBD-004`, `TBD-017`)
+- **Tabs:** `Organization`, `Change Password`, `Call Recording Policy & Consent` (Phase 6), `Subscription` link, `Data Retention & Ops` (Phase 10), `Email Notifications` (`SET-006` confirmed P1 per `R-04`).
 - **Organization Fields:** Company name, immutable `organization_code`, industry, team size, website URL, GST/tax ID, address, city, state, country, postal code, IANA timezone, locale, currency, working start/end hours, break duration, **phone-number masking toggle (`CALL-016` P0 per `R-05`)**.
 
-### 2.10 Billing (`/billing/subscription`, `/billing/invoices`, `/billing/payments`) — Phase 9 (`BILL-001..015`)
+### 2.10 Billing (`/billing`, `/billing/subscription`, `/billing/invoices`, `/billing/payments`) — Phase 9 (`BILL-001..015`)
 - **Subscription:** Current plan, billing cadence, status, user seats, renewal date, storage/transcription quota meters, available plans (Starter/Growth/etc.), add-on packs (`P1`), add users/upgrade/cancel actions.
 - **Payments & Invoices:** Payment history table (`Created`, `Pending`, `Paid`, `Failed`, `Refunded`, `Partially Refunded`), GST-aware invoices (invoice number, date, subtotal, GST breakdown, total, currency, status, payment method, authenticated short-lived PDF download).
 
