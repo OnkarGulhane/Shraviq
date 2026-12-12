@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
   type AiInsightView,
-  ApiClientError,
+  type MemberView,
   type QuotaSummaryView,
   type RecordingSourceType,
   type RecordingStatus,
@@ -22,6 +24,7 @@ import {
   fetchTranscriptForRecording,
   flagAiInsightInaccuracy,
   generateAiInsights,
+  listMembers,
   listRecordings,
   listTranscriptionJobs,
   processPendingTranscriptions,
@@ -31,12 +34,36 @@ import {
   uploadRecordingBytes,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { formatDuration, formatInOrgTimezone } from "@/lib/format";
+import {
+  formatDuration,
+  formatInOrgTimezone,
+  formatStorageBytes,
+  orgLocalDateTimeToUtcIso,
+  utcIsoToOrgDateTimeLocalInput,
+} from "@/lib/format";
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function getInitialCallEventParam(): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("callEventId") ?? "";
+}
+
+function getScoreBadge(score: number): { label: string; className: string } {
+  if (score >= 80) {
+    return {
+      label: "Strong Call",
+      className: "bg-emerald-100 text-emerald-900",
+    };
+  }
+  if (score >= 50) {
+    return {
+      label: "Needs Review",
+      className: "bg-amber-100 text-amber-900",
+    };
+  }
+  return {
+    label: "Low Quality",
+    className: "bg-red-100 text-red-900",
+  };
 }
 
 export default function RecordingsPage() {
@@ -52,32 +79,48 @@ export default function RecordingsPage() {
   const canCreateTranscripts = hasCapability("transcripts.create");
   const canReadTranscripts = hasCapability("transcripts.read");
   const canManageFollowUps = hasCapability("followups.manage");
+  const canFilterEmployees =
+    hasCapability("members.manage") ||
+    hasCapability("calls.read.organization") ||
+    hasCapability("calls.read.team");
 
   const [recordings, setRecordings] = useState<RecordingView[]>([]);
   const [jobs, setJobs] = useState<TranscriptionJobView[]>([]);
+  const [members, setMembers] = useState<MemberView[]>([]);
   const [quota, setQuota] = useState<QuotaSummaryView | null>(null);
   const [totalElements, setTotalElements] = useState(0);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [statusFilter, setStatusFilter] = useState<RecordingStatus | "">("");
-  const [callEventFilter, setCallEventFilter] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("");
+  const [callEventFilter, setCallEventFilter] = useState(() =>
+    getInitialCallEventParam(),
+  );
+  const [transcriptionLanguage, setTranscriptionLanguage] = useState("en");
   const [maskingApplied, setMaskingApplied] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [pendingDeleteRecording, setPendingDeleteRecording] =
+    useState<RecordingView | null>(null);
+  const [deletingRecording, setDeletingRecording] = useState(false);
 
-  // Upload form state (REC-001..006, TBD-004)
-  const [showUploadPanel, setShowUploadPanel] = useState(false);
+  // Upload form state
+  const [showUploadPanel, setShowUploadPanel] = useState(() =>
+    Boolean(getInitialCallEventParam()),
+  );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadCallId, setUploadCallId] = useState("");
+  const [uploadCallId, setUploadCallId] = useState(() =>
+    getInitialCallEventParam(),
+  );
   const [uploadSource, setUploadSource] =
     useState<RecordingSourceType>("USER_UPLOAD");
   const [uploadDurationSec, setUploadDurationSec] = useState("");
   const [consentAttested, setConsentAttested] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  // Authorized audio playback state (REC-007, REC-010)
+  // Authorized audio playback state
   const [playingRecording, setPlayingRecording] = useState<RecordingView | null>(
     null,
   );
@@ -89,14 +132,14 @@ export default function RecordingsPage() {
   );
   const playbackUrlRef = useRef<string | null>(null);
 
-  // Transcript viewer drawer (AI-006, AI-009)
+  // Transcript viewer drawer
   const [viewingTranscript, setViewingTranscript] =
     useState<TranscriptView | null>(null);
   const [loadingTranscriptId, setLoadingTranscriptId] = useState<string | null>(
     null,
   );
 
-  // Isolated AI Insights drawer (AI-010..017, ASEC-006)
+  // Isolated AI Insights drawer
   const [insightsRecordingId, setInsightsRecordingId] = useState<string | null>(
     null,
   );
@@ -112,29 +155,40 @@ export default function RecordingsPage() {
   const [approvingStepIndex, setApprovingStepIndex] = useState<number | null>(
     null,
   );
+  const [editedStepTitles, setEditedStepTitles] = useState<Record<number, string>>({});
   const [approveDueAt, setApproveDueAt] = useState(() => {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
     tomorrow.setMinutes(0, 0, 0);
-    return tomorrow.toISOString().slice(0, 16);
+    return utcIsoToOrgDateTimeLocalInput(tomorrow.toISOString(), orgTimezone);
   });
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const qp = new URLSearchParams(window.location.search).get("callEventId");
-    if (qp) {
-      setCallEventFilter(qp);
-      setUploadCallId(qp);
-      setShowUploadPanel(true);
+  const closePlayer = useCallback(() => {
+    if (playbackUrlRef.current) {
+      URL.revokeObjectURL(playbackUrlRef.current);
+      playbackUrlRef.current = null;
     }
+    setPlaybackObjectUrl(null);
+    setPlayingRecording(null);
   }, []);
 
   useEffect(() => {
     return () => {
       if (playbackUrlRef.current) {
         URL.revokeObjectURL(playbackUrlRef.current);
+        playbackUrlRef.current = null;
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!accessToken || !orgId || !canReadRecordings || !canFilterEmployees) {
+      setMembers([]);
+      return;
+    }
+    listMembers(apiBaseUrl, accessToken, orgId)
+      .then((list) => setMembers(list.filter((m) => m.status === "ACTIVE")))
+      .catch(() => undefined);
+  }, [accessToken, apiBaseUrl, canFilterEmployees, canReadRecordings, orgId]);
 
   const loadWorkspace = useCallback(async () => {
     if (!accessToken || !orgId || !canReadRecordings) {
@@ -147,6 +201,7 @@ export default function RecordingsPage() {
       const [recPage, jobList] = await Promise.all([
         listRecordings(apiBaseUrl, accessToken, orgId, {
           status: statusFilter || undefined,
+          ownerUserId: ownerFilter || undefined,
           callEventId: callEventFilter.trim() || undefined,
           page,
           size: 20,
@@ -162,11 +217,7 @@ export default function RecordingsPage() {
       setMaskingApplied(recPage.phoneMaskingApplied);
       setJobs(jobList);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to load call recordings workspace",
-      );
+      setError(toErrorAlert(err, "Unable to load call recordings workspace"));
     } finally {
       setLoading(false);
     }
@@ -177,6 +228,7 @@ export default function RecordingsPage() {
     canReadRecordings,
     canReadTranscripts,
     orgId,
+    ownerFilter,
     page,
     statusFilter,
   ]);
@@ -184,6 +236,18 @@ export default function RecordingsPage() {
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    if (!accessToken || !orgId || !canReadTranscripts) return;
+    const hasActiveJob = jobs.some(
+      (j) => j.status === "PENDING" || j.status === "QUEUED" || j.status === "PROCESSING",
+    );
+    if (!hasActiveJob) return;
+    const timer = window.setInterval(() => {
+      void loadWorkspace();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [accessToken, canReadTranscripts, jobs, loadWorkspace, orgId]);
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -242,11 +306,7 @@ export default function RecordingsPage() {
       setShowUploadPanel(false);
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to upload and verify call recording",
-      );
+      setError(toErrorAlert(err, "Failed to upload and verify call recording"));
     } finally {
       setUploading(false);
     }
@@ -271,11 +331,7 @@ export default function RecordingsPage() {
       setPlaybackObjectUrl(nextUrl);
       setPlayingRecording(rec);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to play audio recording",
-      );
+      setError(toErrorAlert(err, "Unable to play audio recording"));
     } finally {
       setPlaybackLoadingId(null);
     }
@@ -294,18 +350,14 @@ export default function RecordingsPage() {
         accessToken,
         orgId,
         rec.id,
-        { languageCode: "en", reprocess },
+        { languageCode: transcriptionLanguage, reprocess },
       );
       setFeedback(
         `Transcription job queued (${job.provider} • ${job.status}) for ${rec.originalFilename}.`,
       );
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to queue transcription job",
-      );
+      setError(toErrorAlert(err, "Unable to queue transcription job"));
     }
   };
 
@@ -318,11 +370,7 @@ export default function RecordingsPage() {
       setFeedback("Pending transcription jobs processed.");
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to process transcription queue",
-      );
+      setError(toErrorAlert(err, "Unable to process transcription queue"));
     }
   };
 
@@ -334,9 +382,7 @@ export default function RecordingsPage() {
       setFeedback("Failed transcription job re-queued for retry.");
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to retry job",
-      );
+      setError(toErrorAlert(err, "Unable to retry job"));
     }
   };
 
@@ -348,9 +394,7 @@ export default function RecordingsPage() {
       setFeedback("Queued transcription job cancelled.");
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to cancel job",
-      );
+      setError(toErrorAlert(err, "Unable to cancel job"));
     }
   };
 
@@ -367,11 +411,7 @@ export default function RecordingsPage() {
       );
       setViewingTranscript(transcript);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to load transcript",
-      );
+      setError(toErrorAlert(err, "Unable to load transcript"));
     } finally {
       setLoadingTranscriptId(null);
     }
@@ -384,6 +424,7 @@ export default function RecordingsPage() {
     setError(null);
     setFlagReason("");
     setApprovingStepIndex(null);
+    setEditedStepTitles({});
     try {
       const insight = await fetchAiInsightsForRecording(
         apiBaseUrl,
@@ -393,14 +434,11 @@ export default function RecordingsPage() {
       );
       setViewingInsights(insight);
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 404) {
+      const errObj = err as { status?: number };
+      if (errObj?.status === 404) {
         setViewingInsights(null);
       } else {
-        setError(
-          err instanceof ApiClientError
-            ? err.message
-            : "Unable to load AI insights",
-        );
+        setError(toErrorAlert(err, "Unable to load AI insights"));
       }
     } finally {
       setLoadingInsightsId(null);
@@ -422,11 +460,7 @@ export default function RecordingsPage() {
       setFeedback("AI insights generated and schema-validated.");
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to generate AI insights",
-      );
+      setError(toErrorAlert(err, "Unable to generate AI insights"));
     } finally {
       setGeneratingInsights(false);
     }
@@ -452,11 +486,7 @@ export default function RecordingsPage() {
       );
       if (!flagged) setFlagReason("");
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to update AI insight flag",
-      );
+      setError(toErrorAlert(err, "Unable to update AI insight flag"));
     } finally {
       setFlaggingInsight(false);
     }
@@ -468,24 +498,33 @@ export default function RecordingsPage() {
     setError(null);
     try {
       const dueIso = approveDueAt
-        ? new Date(approveDueAt).toISOString()
+        ? orgLocalDateTimeToUtcIso(approveDueAt, orgTimezone)
         : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const customTitle = editedStepTitles[suggestionIndex]?.trim();
+      const originalStep = viewingInsights.suggestedNextSteps[suggestionIndex];
+      const payload: {
+        suggestionIndex?: number;
+        dueAt: string;
+        overrideTitle?: string;
+      } = {
+        suggestionIndex,
+        dueAt: dueIso,
+      };
+      if (customTitle && customTitle !== originalStep) {
+        payload.overrideTitle = customTitle;
+      }
       const created = await applyAiFollowUpSuggestion(
         apiBaseUrl,
         accessToken,
         orgId,
         viewingInsights.recordingId,
-        { suggestionIndex, dueAt: dueIso },
+        payload,
       );
       setFeedback(
         `Follow-up "${created.title}" created after explicit human approval.`,
       );
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to create CRM follow-up from suggestion",
-      );
+      setError(toErrorAlert(err, "Unable to create CRM follow-up from suggestion"));
     } finally {
       setApprovingStepIndex(null);
     }
@@ -505,40 +544,41 @@ export default function RecordingsPage() {
       );
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to update retention hold",
-      );
+      setError(toErrorAlert(err, "Unable to update retention hold"));
     }
   };
 
-  const handleDeleteRecording = async (rec: RecordingView) => {
-    if (!accessToken || !orgId) return;
+  const handleConfirmDeleteRecording = async (reason: string) => {
+    if (!accessToken || !orgId || !pendingDeleteRecording) return;
+    setDeletingRecording(true);
     setError(null);
     try {
       await deleteRecording(
         apiBaseUrl,
         accessToken,
         orgId,
-        rec.id,
-        "Purged from Recordings workspace",
+        pendingDeleteRecording.id,
+        reason || "Purged from Recordings workspace",
       );
-      setFeedback(`Deleted recording "${rec.originalFilename}" from private storage.`);
-      if (playingRecording?.id === rec.id) {
-        setPlayingRecording(null);
-        setPlaybackObjectUrl(null);
+      setFeedback(
+        `Deleted recording "${pendingDeleteRecording.originalFilename}" from private storage.`,
+      );
+      if (playingRecording?.id === pendingDeleteRecording.id) {
+        closePlayer();
       }
-      if (viewingTranscript?.recordingId === rec.id) {
+      if (viewingTranscript?.recordingId === pendingDeleteRecording.id) {
         setViewingTranscript(null);
       }
+      if (insightsRecordingId === pendingDeleteRecording.id) {
+        setInsightsRecordingId(null);
+        setViewingInsights(null);
+      }
+      setPendingDeleteRecording(null);
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to delete recording",
-      );
+      setError(toErrorAlert(err, "Unable to delete recording"));
+    } finally {
+      setDeletingRecording(false);
     }
   };
 
@@ -610,8 +650,8 @@ export default function RecordingsPage() {
                 Storage Quota Used
               </p>
               <p className="mt-1 text-sm font-semibold text-slate-900">
-                {formatBytes(quota.usedBytes)} / {formatBytes(quota.quotaBytes)}{" "}
-                ({quotaPct}%)
+                {formatStorageBytes(quota.usedBytes)} /{" "}
+                {formatStorageBytes(quota.quotaBytes)} ({quotaPct}%)
               </p>
             </div>
             <div>
@@ -642,14 +682,7 @@ export default function RecordingsPage() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         {showUploadPanel && (
           <form
@@ -657,10 +690,10 @@ export default function RecordingsPage() {
             className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
           >
             <h2 className="text-sm font-semibold text-slate-900">
-              Upload Private Call Recording (REC-001..006)
+              Upload Private Call Recording
             </h2>
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              <strong>Organization Consent Disclosure (TBD-004):</strong>{" "}
+              <strong>Organization Consent Disclosure:</strong>{" "}
               {quota?.recordingConsentNotice ??
                 "By uploading or attaching call audio, you confirm required participant notice and consent."}
             </div>
@@ -675,6 +708,7 @@ export default function RecordingsPage() {
                 </label>
                 <input
                   id="rec-file"
+                  name="audioFile"
                   type="file"
                   accept="audio/*,.wav,.mp3,.m4a,.mp4,.ogg,.webm,.aac"
                   onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
@@ -690,6 +724,7 @@ export default function RecordingsPage() {
                 </label>
                 <input
                   id="rec-call-id"
+                  name="callEventId"
                   type="text"
                   placeholder="UUID of Call Event"
                   value={uploadCallId}
@@ -707,6 +742,7 @@ export default function RecordingsPage() {
                   </label>
                   <select
                     id="rec-source"
+                    name="sourceType"
                     value={uploadSource}
                     onChange={(e) =>
                       setUploadSource(e.target.value as RecordingSourceType)
@@ -728,6 +764,7 @@ export default function RecordingsPage() {
                   </label>
                   <input
                     id="rec-duration"
+                    name="durationSeconds"
                     type="number"
                     min={0}
                     max={86400}
@@ -744,6 +781,7 @@ export default function RecordingsPage() {
               <label className="flex items-center gap-2 text-xs text-slate-800">
                 <input
                   id="rec-consent-check"
+                  name="consentAttested"
                   type="checkbox"
                   checked={consentAttested}
                   onChange={(e) => setConsentAttested(e.target.checked)}
@@ -779,6 +817,13 @@ export default function RecordingsPage() {
               aria-label={`Audio player for ${playingRecording.originalFilename}`}
               className="h-9 max-w-md flex-1"
             />
+            <button
+              type="button"
+              onClick={closePlayer}
+              className="rounded-lg border border-slate-600 px-3 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              Close Player
+            </button>
           </div>
         )}
 
@@ -792,6 +837,7 @@ export default function RecordingsPage() {
             </label>
             <select
               id="filter-rec-status"
+              name="statusFilter"
               value={statusFilter}
               onChange={(e) => {
                 setPage(0);
@@ -805,7 +851,34 @@ export default function RecordingsPage() {
               <option value="DELETED">DELETED</option>
             </select>
           </div>
-          <div className="min-w-64 flex-1">
+          {canFilterEmployees && members.length > 0 && (
+            <div>
+              <label
+                htmlFor="filter-rec-owner"
+                className="block text-xs font-medium text-slate-600"
+              >
+                Employee
+              </label>
+              <select
+                id="filter-rec-owner"
+                name="ownerFilter"
+                value={ownerFilter}
+                onChange={(e) => {
+                  setPage(0);
+                  setOwnerFilter(e.target.value);
+                }}
+                className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+              >
+                <option value="">All Employees</option>
+                {members.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="min-w-56 flex-1">
             <label
               htmlFor="filter-call-id"
               className="block text-xs font-medium text-slate-600"
@@ -814,6 +887,7 @@ export default function RecordingsPage() {
             </label>
             <input
               id="filter-call-id"
+              name="callEventFilter"
               type="text"
               placeholder="Optional Call Event UUID"
               value={callEventFilter}
@@ -824,6 +898,44 @@ export default function RecordingsPage() {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
             />
           </div>
+          {canCreateTranscripts && (
+            <div>
+              <label
+                htmlFor="transcription-language"
+                className="block text-xs font-medium text-slate-600"
+              >
+                Transcript Language
+              </label>
+              <select
+                id="transcription-language"
+                name="transcriptionLanguage"
+                value={transcriptionLanguage}
+                onChange={(e) => setTranscriptionLanguage(e.target.value)}
+                className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+              >
+                <option value="en">English (en)</option>
+                <option value="en-IN">English India (en-IN)</option>
+                <option value="hi-IN">Hindi (hi-IN)</option>
+                <option value="mr-IN">Marathi (mr-IN)</option>
+                <option value="ta-IN">Tamil (ta-IN)</option>
+                <option value="te-IN">Telugu (te-IN)</option>
+              </select>
+            </div>
+          )}
+          {(statusFilter || ownerFilter || callEventFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("");
+                setOwnerFilter("");
+                setCallEventFilter("");
+                setPage(0);
+              }}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Clear Filters
+            </button>
+          )}
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -881,7 +993,7 @@ export default function RecordingsPage() {
                       <td className="whitespace-nowrap px-4 py-3 font-mono">
                         <div>{formatDuration(rec.durationSeconds)}</div>
                         <div className="text-slate-500">
-                          {formatBytes(rec.sizeBytes)}
+                          {formatStorageBytes(rec.sizeBytes)}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -1011,7 +1123,7 @@ export default function RecordingsPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleDeleteRecording(rec)}
+                                onClick={() => setPendingDeleteRecording(rec)}
                                 className="rounded border border-red-300 px-2 py-1 font-medium text-red-700 hover:bg-red-50"
                               >
                                 Delete
@@ -1201,7 +1313,7 @@ export default function RecordingsPage() {
                       {viewingInsights.customerIntent ?? "—"}
                     </p>
                   </div>
-                  <div className="flex flex-col justify-center rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-center">
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-indigo-100 bg-indigo-50 p-4 text-center">
                     <span className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
                       Call Quality Score
                     </span>
@@ -1210,6 +1322,13 @@ export default function RecordingsPage() {
                         ? `${viewingInsights.score}/100`
                         : "—"}
                     </span>
+                    {viewingInsights.score !== null && (
+                      <span
+                        className={`mt-2 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getScoreBadge(viewingInsights.score).className}`}
+                      >
+                        {getScoreBadge(viewingInsights.score).label}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -1278,8 +1397,10 @@ export default function RecordingsPage() {
                     </div>
                     {canManageFollowUps && (
                       <label className="flex items-center gap-2 text-xs text-slate-700">
-                        <span>Follow-up Due:</span>
+                        <span>Follow-up Due ({orgTimezone}):</span>
                         <input
+                          id="ai-approve-due-at"
+                          name="approveDueAt"
                           type="datetime-local"
                           value={approveDueAt}
                           onChange={(e) => setApproveDueAt(e.target.value)}
@@ -1294,7 +1415,25 @@ export default function RecordingsPage() {
                         key={idx}
                         className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-xs"
                       >
-                        <span className="text-slate-800">{step}</span>
+                        <div className="min-w-60 flex-1 space-y-1">
+                          <p className="text-slate-800">{step}</p>
+                          {canManageFollowUps && viewingInsights.validationPassed && (
+                            <input
+                              type="text"
+                              name={`suggestionTitle_${idx}`}
+                              aria-label={`Optional custom follow-up title for suggestion ${idx + 1}`}
+                              placeholder="Optional custom follow-up title..."
+                              value={editedStepTitles[idx] ?? ""}
+                              onChange={(e) =>
+                                setEditedStepTitles((prev) => ({
+                                  ...prev,
+                                  [idx]: e.target.value,
+                                }))
+                              }
+                              className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-800"
+                            />
+                          )}
+                        </div>
                         {canManageFollowUps && viewingInsights.validationPassed && (
                           <button
                             type="button"
@@ -1358,6 +1497,21 @@ export default function RecordingsPage() {
           </section>
         )}
       </div>
+      <ConfirmActionModal
+        open={Boolean(pendingDeleteRecording)}
+        title="Delete Call Recording"
+        description={
+          pendingDeleteRecording
+            ? `Permanently purge "${pendingDeleteRecording.originalFilename}" and its associated transcript from private storage? Recordings on Legal Hold cannot be purged.`
+            : ""
+        }
+        confirmLabel="Delete Recording"
+        busy={deletingRecording}
+        reasonLabel="Deletion audit reason (optional)"
+        reasonPlaceholder="e.g. Duplicate upload or policy purge"
+        onConfirm={(reason) => void handleConfirmDeleteRecording(reason)}
+        onCancel={() => setPendingDeleteRecording(null)}
+      />
     </AppShell>
   );
 }

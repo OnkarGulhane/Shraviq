@@ -102,8 +102,6 @@ describe("DevicesPage", () => {
       revokedAt: "2026-12-09T09:30:00Z",
       createdAt: "2026-12-08T09:00:00Z",
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-
     render(<DevicesPage />);
 
     expect(await screen.findByText("Pixel 8")).toBeInTheDocument();
@@ -112,6 +110,7 @@ describe("DevicesPage", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke Device" }));
 
     await waitFor(() => {
       expect(revokeSpy).toHaveBeenCalledWith(

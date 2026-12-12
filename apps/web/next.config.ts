@@ -11,6 +11,7 @@ const cspDirectives = [
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
   "font-src 'self' data:",
   `connect-src 'self' ${apiOrigin}`,
   "object-src 'none'",

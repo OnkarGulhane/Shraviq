@@ -159,7 +159,6 @@ describe("ContactsPage", () => {
       ...baseDetail,
       duplicateCandidates: [],
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(<ContactsPage />);
 
@@ -171,6 +170,7 @@ describe("ContactsPage", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Merge Into This Contact" }),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm Merge" }));
 
     await waitFor(() => {
       expect(mergeSpy).toHaveBeenCalledWith(

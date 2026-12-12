@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
-  ApiClientError,
   type AddonView,
   type BillingCycle,
   type BillingOverviewResponse,
@@ -20,16 +21,12 @@ import {
   listBillingPayments,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { formatInOrgTimezone } from "@/lib/format";
+import { formatInOrgTimezone, formatStorageBytes } from "@/lib/format";
 
 export type BillingTab = "subscription" | "invoices" | "payments";
 
 function formatPaise(currency: string, paise: number): string {
   return `${currency} ${(paise / 100).toFixed(2)}`;
-}
-
-function formatGb(bytes: number): string {
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
@@ -49,21 +46,34 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("MONTHLY");
   const [seatInput, setSeatInput] = useState("4");
+  const [extraSeatsInput, setExtraSeatsInput] = useState("1");
+  const hasInitializedSeats = useRef(false);
   const [pendingCheckout, setPendingCheckout] =
     useState<CheckoutSessionView | null>(null);
+  const [showCancelModal, setShowCancelModal] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    hasInitializedSeats.current = false;
+  }, [orgId]);
 
   const loadBilling = useCallback(async () => {
     if (!accessToken || !orgId || !canManageBilling) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    setLoading((prev) => (prev ? true : false));
+    setRefreshing(true);
     setError(null);
     try {
       const [ov, payList, invList] = await Promise.all([
@@ -74,19 +84,20 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
       setOverview(ov);
       setPayments(payList);
       setInvoices(invList);
-      setSeatInput((prev) =>
-        prev
-          ? prev
-          : String(Math.max(1, ov.subscription.usedSeats, ov.subscription.seatLimit)),
-      );
+      if (!hasInitializedSeats.current) {
+        hasInitializedSeats.current = true;
+        setSeatInput(
+          String(
+            Math.max(1, ov.subscription.usedSeats, ov.subscription.seatLimit),
+          ),
+        );
+        setBillingCycle(ov.subscription.billingCycle);
+      }
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to load billing details",
-      );
+      setError(toErrorAlert(err, "Unable to load billing details"));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [accessToken, apiBaseUrl, canManageBilling, orgId]);
 
@@ -117,11 +128,37 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
         `Checkout session ${session.providerOrderId} initialized. Complete gateway payment; entitlements unlock only after server-verified webhook confirmation.`,
       );
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to initiate plan checkout",
+      setError(toErrorAlert(err, "Unable to initiate plan checkout"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSeatAddonCheckout = async () => {
+    if (!accessToken || !orgId) return;
+    setSubmitting(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const seatCount = Math.max(
+        1,
+        Math.min(500, Number.parseInt(extraSeatsInput, 10) || 1),
       );
+      const session = await createBillingCheckout(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        {
+          checkoutType: "SEAT_ADDON",
+          seatCount,
+        },
+      );
+      setPendingCheckout(session);
+      setFeedback(
+        `Seat add-on checkout ${session.providerOrderId} created for ${seatCount} extra seat(s). Complete payment to apply extra seats.`,
+      );
+    } catch (err) {
+      setError(toErrorAlert(err, "Unable to create extra seats checkout"));
     } finally {
       setSubmitting(false);
     }
@@ -148,17 +185,13 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
         `Add-on checkout ${session.providerOrderId} ready for payment.`,
       );
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to create add-on checkout",
-      );
+      setError(toErrorAlert(err, "Unable to create add-on checkout"));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleCancelSubscription = async () => {
+  const handleConfirmCancelSubscription = async (reason: string) => {
     if (!accessToken || !orgId) return;
     setSubmitting(true);
     setError(null);
@@ -167,16 +200,13 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
         apiBaseUrl,
         accessToken,
         orgId,
-        "Cancelled via billing console",
+        reason || "Cancelled via billing console",
       );
+      setShowCancelModal(false);
       setFeedback("Subscription set to cancel cleanly at period end.");
       await loadBilling();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to cancel subscription",
-      );
+      setError(toErrorAlert(err, "Unable to cancel subscription"));
     } finally {
       setSubmitting(false);
     }
@@ -202,11 +232,7 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
       link.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to download GST invoice PDF",
-      );
+      setError(toErrorAlert(err, "Unable to download GST invoice PDF"));
     } finally {
       setDownloadingId(null);
     }
@@ -227,6 +253,8 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
   }
 
   const sub = overview?.subscription ?? null;
+  const activePlan =
+    overview?.availablePlans.find((p) => p.code === sub?.planCode) ?? null;
 
   return (
     <AppShell>
@@ -248,10 +276,11 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
           </div>
           <button
             type="button"
+            disabled={refreshing}
             onClick={() => void loadBilling()}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
           >
-            Refresh Status
+            {refreshing ? "Refreshing..." : "Refresh Status"}
           </button>
         </div>
 
@@ -302,14 +331,7 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
           </Link>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         {feedback && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -327,7 +349,7 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
                 Checkout Order Created ({pendingCheckout.providerOrderId})
               </h2>
               <span className="rounded bg-white px-2 py-0.5 text-xs font-semibold">
-                {pendingCheckout.checkoutMode} • {pendingCheckout.status}
+                {pendingCheckout.checkoutType} • {pendingCheckout.checkoutMode} • {pendingCheckout.status}
               </span>
             </div>
             <p className="mt-2 text-xs">
@@ -405,7 +427,7 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={() => void handleCancelSubscription()}
+                    onClick={() => setShowCancelModal(true)}
                     className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                   >
                     Cancel at Period End
@@ -427,8 +449,8 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
                     Encrypted Audio Storage
                   </div>
                   <div className="mt-1 text-xl font-bold text-slate-900">
-                    {formatGb(sub.usedStorageBytes)} /{" "}
-                    {formatGb(sub.totalStorageBytes)}
+                    {formatStorageBytes(sub.usedStorageBytes)} /{" "}
+                    {formatStorageBytes(sub.totalStorageBytes)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-slate-100 bg-slate-50 p-4">
@@ -443,7 +465,54 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
               </div>
             </div>
 
-            {/* Available Plans (BILL-004, TBD-015) */}
+            {sub.planCode !== "TRIAL" && (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Add Extra User Seats ({sub.billingCycle})
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Expand team seat capacity immediately on your active {sub.planCode} plan
+                    {activePlan
+                      ? ` (${formatPaise(
+                          activePlan.currency,
+                          sub.billingCycle === "ANNUAL"
+                            ? activePlan.annualPricePerSeatPaise
+                            : activePlan.monthlyPricePerSeatPaise,
+                        )} / seat + 18% GST)`
+                      : ""}.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 text-xs">
+                  <label
+                    htmlFor="extra-seats-input"
+                    className="font-medium text-slate-700"
+                  >
+                    Extra Seats:
+                  </label>
+                  <input
+                    id="extra-seats-input"
+                    name="extraSeats"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={extraSeatsInput}
+                    onChange={(e) => setExtraSeatsInput(e.target.value)}
+                    className="w-20 rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleSeatAddonCheckout()}
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Purchase Extra Seats
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Available Plans */}
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <h2 className="text-base font-bold text-slate-900">
@@ -453,6 +522,8 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
                   <label className="flex items-center gap-2 font-medium text-slate-700">
                     <span>Billing Cycle:</span>
                     <select
+                      id="billing-cycle-select"
+                      name="billingCycle"
                       value={billingCycle}
                       onChange={(e) =>
                         setBillingCycle(e.target.value as BillingCycle)
@@ -466,6 +537,8 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
                   <label className="flex items-center gap-2 font-medium text-slate-700">
                     <span>Seats:</span>
                     <input
+                      id="plan-seats-input"
+                      name="seatCount"
                       type="number"
                       min={1}
                       max={1000}
@@ -507,7 +580,7 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
                           : `${formatPaise(plan.currency, plan.monthlyPricePerSeatPaise)} / seat / mo`}
                       </div>
                       <ul className="mt-3 space-y-1 text-xs text-slate-600">
-                        <li>• Storage: {formatGb(plan.includedStorageBytes)}</li>
+                        <li>• Storage: {formatStorageBytes(plan.includedStorageBytes)}</li>
                         <li>
                           • AI Transcription:{" "}
                           {plan.includedTranscriptionMinutes} mins/mo
@@ -700,6 +773,21 @@ export function BillingWorkspace({ initialTab }: { initialTab: BillingTab }) {
           </div>
         )}
       </div>
+      <ConfirmActionModal
+        open={showCancelModal}
+        title="Cancel Subscription at Period End"
+        description={
+          sub
+            ? `Your ${sub.planCode} plan will remain active until ${formatInOrgTimezone(sub.currentPeriodEnd, orgTimezone)} and will not auto-renew afterward.`
+            : ""
+        }
+        confirmLabel="Confirm Cancellation"
+        busy={submitting}
+        reasonLabel="Cancellation reason (optional)"
+        reasonPlaceholder="e.g. Consolidating workspace accounts"
+        onConfirm={(reason) => void handleConfirmCancelSubscription(reason)}
+        onCancel={() => setShowCancelModal(false)}
+      />
     </AppShell>
   );
 }

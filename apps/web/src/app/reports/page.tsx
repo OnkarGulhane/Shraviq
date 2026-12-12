@@ -9,8 +9,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
-  ApiClientError,
   type CallHistoryReportPage,
   type CallType,
   type ExcludedNumberView,
@@ -33,6 +34,7 @@ import { formatDuration, formatInOrgTimezone } from "@/lib/format";
 
 type ReportTab =
   | "SUMMARY"
+  | "ANALYSIS"
   | "CALL_HISTORY"
   | "DAY_WISE"
   | "HOURLY"
@@ -90,8 +92,11 @@ export default function ReportsPage() {
 
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [pendingExclusionDelete, setPendingExclusionDelete] =
+    useState<ExcludedNumberView | null>(null);
+  const [removingExclusion, setRemovingExclusion] = useState(false);
 
   const loadReports = useCallback(async () => {
     if (!accessToken || !orgId || !canReadReports) {
@@ -129,9 +134,7 @@ export default function ReportsPage() {
       setExportJobs(jobsRes);
       setMembers(memRes.filter((m) => m.status === "ACTIVE"));
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to load reports",
-      );
+      setError(toErrorAlert(err, "Unable to load reports"));
     } finally {
       setLoading(false);
     }
@@ -154,6 +157,20 @@ export default function ReportsPage() {
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
+
+  useEffect(() => {
+    if (!accessToken || !orgId || !canExport) return;
+    const hasPending = exportJobs.some(
+      (job) => job.status === "QUEUED" || job.status === "PROCESSING",
+    );
+    if (!hasPending) return;
+    const timer = window.setInterval(() => {
+      void listExportJobs(apiBaseUrl, accessToken, orgId)
+        .then((jobs) => setExportJobs(jobs))
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [accessToken, apiBaseUrl, canExport, exportJobs, orgId]);
 
   const handleExport = async (format: "CSV" | "XLSX") => {
     if (!accessToken || !orgId) return;
@@ -183,9 +200,7 @@ export default function ReportsPage() {
         setExportJobs(jobs);
       }
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to export report",
-      );
+      setError(toErrorAlert(err, "Unable to export report"));
     } finally {
       setExporting(false);
     }
@@ -199,9 +214,7 @@ export default function ReportsPage() {
       const jobs = await listExportJobs(apiBaseUrl, accessToken, orgId);
       setExportJobs(jobs);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to refresh export queue",
-      );
+      setError(toErrorAlert(err, "Unable to refresh export queue"));
     }
   };
 
@@ -218,9 +231,7 @@ export default function ReportsPage() {
       triggerBrowserDownload(blob, fileName);
       setFeedback(`Downloaded ${fileName}.`);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to download export artifact",
-      );
+      setError(toErrorAlert(err, "Unable to download export artifact"));
     }
   };
 
@@ -241,28 +252,41 @@ export default function ReportsPage() {
       );
       await loadReports();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to add excluded number",
-      );
+      setError(toErrorAlert(err, "Unable to add excluded number"));
     }
   };
 
-  const handleRemoveExcluded = async (item: ExcludedNumberView) => {
-    if (!accessToken || !orgId) return;
-    if (!window.confirm(`Remove ${item.phoneOriginal} from report exclusions?`)) {
-      return;
-    }
+  const handleConfirmRemoveExcluded = async () => {
+    if (!accessToken || !orgId || !pendingExclusionDelete) return;
+    setRemovingExclusion(true);
     setError(null);
     setFeedback(null);
     try {
-      await removeExcludedNumber(apiBaseUrl, accessToken, orgId, item.id);
-      setFeedback(`Removed ${item.phoneOriginal} from report exclusions.`);
+      await removeExcludedNumber(
+        apiBaseUrl,
+        accessToken,
+        orgId,
+        pendingExclusionDelete.id,
+      );
+      setFeedback(
+        `Removed ${pendingExclusionDelete.phoneOriginal} from report exclusions.`,
+      );
+      setPendingExclusionDelete(null);
       await loadReports();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to remove excluded number",
-      );
+      setError(toErrorAlert(err, "Unable to remove excluded number"));
+    } finally {
+      setRemovingExclusion(false);
     }
+  };
+
+  const handleClearFilters = () => {
+    setFromDate("");
+    setToDate("");
+    setEmployeeId("");
+    setCallType("");
+    setExcludeNumbers(true);
+    setHistoryPage(0);
   };
 
   if (!loading && !canReadReports) {
@@ -304,6 +328,8 @@ export default function ReportsPage() {
           {canExport && (
             <div className="flex flex-wrap items-center gap-2">
               <select
+                id="export-target"
+                name="exportTarget"
                 aria-label="Export dataset"
                 value={exportTarget}
                 onChange={(e) =>
@@ -314,8 +340,13 @@ export default function ReportsPage() {
                 <option value="CALL_HISTORY_REPORT">Call History Export</option>
                 <option value="SUMMARY_REPORT">Employee Summary Export</option>
               </select>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-700">
+              <label
+                htmlFor="export-force-async"
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-700"
+              >
                 <input
+                  id="export-force-async"
+                  name="forceAsyncExport"
                   type="checkbox"
                   checked={forceAsyncExport}
                   onChange={(e) => setForceAsyncExport(e.target.checked)}
@@ -353,18 +384,13 @@ export default function ReportsPage() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
-        {/* Shared Filters (RPT-001..003) */}
-        <section className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-5">
+        {/* Shared Filters across cards, charts, tabs, and exports */}
+        <section className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <input
+            id="report-from-date"
+            name="fromDate"
             type="date"
             aria-label="From date"
             value={fromDate}
@@ -375,6 +401,8 @@ export default function ReportsPage() {
             className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
           />
           <input
+            id="report-to-date"
+            name="toDate"
             type="date"
             aria-label="To date"
             value={toDate}
@@ -385,6 +413,8 @@ export default function ReportsPage() {
             className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
           />
           <select
+            id="report-call-type"
+            name="callType"
             aria-label="Filter by call type"
             value={callType}
             onChange={(e) => {
@@ -401,8 +431,10 @@ export default function ReportsPage() {
             <option value="BLOCKED">Blocked</option>
           </select>
 
-          {canFilterEmployees && members.length > 0 ? (
+          {canFilterEmployees && members.length > 0 && (
             <select
+              id="report-employee"
+              name="employeeId"
               aria-label="Filter by employee"
               value={employeeId}
               onChange={(e) => {
@@ -418,12 +450,15 @@ export default function ReportsPage() {
                 </option>
               ))}
             </select>
-          ) : (
-            <div />
           )}
 
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+          <label
+            htmlFor="report-exclude-numbers"
+            className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700"
+          >
             <input
+              id="report-exclude-numbers"
+              name="excludeNumbers"
               type="checkbox"
               checked={excludeNumbers}
               onChange={(e) => {
@@ -433,9 +468,19 @@ export default function ReportsPage() {
             />
             <span>Exclude configured numbers ({excludedList.length})</span>
           </label>
+
+          {(fromDate || toDate || employeeId || callType || !excludeNumbers) && (
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="ml-auto rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Clear Filters
+            </button>
+          )}
         </section>
 
-        {/* Report Tabs (RPT-007) */}
+        {/* Report Tabs */}
         <nav
           aria-label="Report sections"
           className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2 text-xs"
@@ -443,6 +488,7 @@ export default function ReportsPage() {
           {(
             [
               ["SUMMARY", "Summary"],
+              ["ANALYSIS", "Visual Analysis"],
               ["CALL_HISTORY", "Call History"],
               ["DAY_WISE", "Day-wise Analysis"],
               ["HOURLY", "Hourly Analysis"],
@@ -476,25 +522,36 @@ export default function ReportsPage() {
           <>
             {activeTab === "SUMMARY" && summary && (
               <div className="space-y-5">
-                <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+                <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
                   {[
-                    ["Total Calls", String(summary.kpis.totalCalls)],
-                    ["Connected Calls", String(summary.kpis.connectedCalls)],
-                    ["Unique Clients", String(summary.kpis.uniqueClients)],
-                    ["Never Attended", String(summary.kpis.neverAttendedCount)],
-                    ["Not Picked Up", String(summary.kpis.notPickedUpByClientCount)],
-                    ["Avg Connected", formatDuration(summary.kpis.avgConnectedDurationSeconds)],
+                    ["Total Calls", String(summary.kpis.totalCalls), ""],
+                    ["Connected Calls", String(summary.kpis.connectedCalls), ""],
+                    ["Unique Clients", String(summary.kpis.uniqueClients), ""],
+                    ["Never Attended", String(summary.kpis.neverAttendedCount), ""],
+                    ["Not Picked Up", String(summary.kpis.notPickedUpByClientCount), ""],
+                    [
+                      "Total Duration",
+                      formatDuration(summary.kpis.totalDurationSeconds),
+                      "",
+                    ],
+                    [
+                      "Avg Connected",
+                      formatDuration(summary.kpis.avgConnectedDurationSeconds),
+                      "",
+                    ],
                     [
                       "Working / Non-Work",
                       `${summary.kpis.workingHoursCalls} / ${summary.kpis.nonWorkingHoursCalls}`,
+                      `${formatDuration(summary.kpis.workingHoursDurationSeconds)} / ${formatDuration(summary.kpis.nonWorkingHoursDurationSeconds)}`,
                     ],
-                  ].map(([title, val]) => (
+                  ].map(([title, val, sub]) => (
                     <div
                       key={title}
                       className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
                     >
                       <p className="text-[11px] text-slate-500">{title}</p>
                       <p className="mt-1 text-lg font-bold text-slate-900">{val}</p>
+                      {sub && <p className="mt-0.5 font-mono text-[11px] text-slate-500">{sub}</p>}
                     </div>
                   ))}
                 </section>
@@ -572,6 +629,7 @@ export default function ReportsPage() {
                           <th className="px-3 py-2.5">Employee</th>
                           <th className="px-3 py-2.5">Total</th>
                           <th className="px-3 py-2.5">Connected</th>
+                          <th className="px-3 py-2.5">Total Dur.</th>
                           <th className="px-3 py-2.5">Avg Conn</th>
                           <th className="px-3 py-2.5">Never Att.</th>
                           <th className="px-3 py-2.5">Not Picked</th>
@@ -579,6 +637,7 @@ export default function ReportsPage() {
                           <th className="px-3 py-2.5">Work Hrs</th>
                           <th className="px-3 py-2.5">Non-Work</th>
                           <th className="px-3 py-2.5">In / Out / Miss</th>
+                          <th className="px-3 py-2.5">Rej / Blk</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -590,6 +649,9 @@ export default function ReportsPage() {
                             <td className="px-3 py-2.5">{emp.totalCalls}</td>
                             <td className="px-3 py-2.5">{emp.connectedCalls}</td>
                             <td className="px-3 py-2.5 font-mono">
+                              {formatDuration(emp.totalDurationSeconds)}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono">
                               {formatDuration(emp.avgConnectedDurationSeconds)}
                             </td>
                             <td className="px-3 py-2.5">{emp.neverAttendedCount}</td>
@@ -600,6 +662,9 @@ export default function ReportsPage() {
                             <td className="px-3 py-2.5 text-slate-600">
                               {emp.incomingCalls} / {emp.outgoingCalls} / {emp.missedCalls}
                             </td>
+                            <td className="px-3 py-2.5 text-slate-600">
+                              {emp.rejectedCalls} / {emp.blockedCalls}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -608,6 +673,180 @@ export default function ReportsPage() {
                 </section>
               </div>
             )}
+
+            {activeTab === "ANALYSIS" && summary && (() => {
+              const maxDayCalls = Math.max(
+                1,
+                ...summary.dayWiseBreakdown.map((d) => d.totalCalls),
+              );
+              const maxHourCalls = Math.max(
+                1,
+                ...summary.hourlyBreakdown.map((h) => h.totalCalls),
+              );
+              return (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Daily Call Volume &amp; Connection Trend ({summary.timezone})
+                    </h2>
+                    {summary.dayWiseBreakdown.length === 0 ? (
+                      <p className="mt-4 text-xs text-slate-500">
+                        No day-wise call volume for the active filters.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="mt-4 h-52 w-full">
+                          <svg
+                            viewBox={`0 0 ${Math.max(1, summary.dayWiseBreakdown.length) * 44} 160`}
+                            className="h-full w-full"
+                            role="img"
+                            aria-label="Daily call volume bar chart"
+                          >
+                            {summary.dayWiseBreakdown.map((d, idx) => {
+                              const totalHeight = Math.round((d.totalCalls / maxDayCalls) * 116);
+                              const connHeight = Math.round((d.connectedCalls / maxDayCalls) * 116);
+                              const x = idx * 44 + 8;
+                              return (
+                                <g key={d.date}>
+                                  <rect
+                                    x={x}
+                                    y={128 - totalHeight}
+                                    width={24}
+                                    height={totalHeight}
+                                    rx={4}
+                                    className="fill-slate-300"
+                                  >
+                                    <title>{`${d.date}: ${d.totalCalls} calls (${d.connectedCalls} connected)`}</title>
+                                  </rect>
+                                  <rect
+                                    x={x}
+                                    y={128 - connHeight}
+                                    width={24}
+                                    height={connHeight}
+                                    rx={4}
+                                    className="fill-slate-900"
+                                  />
+                                  <text
+                                    x={x + 12}
+                                    y={146}
+                                    textAnchor="middle"
+                                    className="fill-slate-500 text-[9px]"
+                                  >
+                                    {d.date.slice(5)}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        </div>
+                        <div className="mt-2 flex items-center gap-4 text-[11px] text-slate-600">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2.5 w-2.5 rounded-sm bg-slate-300" />
+                            Total Calls
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2.5 w-2.5 rounded-sm bg-slate-900" />
+                            Connected Calls
+                          </span>
+                        </div>
+                        <table className="sr-only">
+                          <caption>Daily Call Breakdown</caption>
+                          <thead>
+                            <tr>
+                              <th>Date</th>
+                              <th>Total Calls</th>
+                              <th>Connected Calls</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {summary.dayWiseBreakdown.map((d) => (
+                              <tr key={d.date}>
+                                <td>{d.date}</td>
+                                <td>{d.totalCalls}</td>
+                                <td>{d.connectedCalls}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </>
+                    )}
+                  </section>
+
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Hourly Activity Distribution ({summary.timezone})
+                    </h2>
+                    {summary.hourlyBreakdown.length === 0 ? (
+                      <p className="mt-4 text-xs text-slate-500">
+                        No hourly call distribution for the active filters.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="mt-4 h-52 w-full">
+                          <svg
+                            viewBox={`0 0 ${Math.max(1, summary.hourlyBreakdown.length) * 28} 160`}
+                            className="h-full w-full"
+                            role="img"
+                            aria-label="Hourly call activity bar chart"
+                          >
+                            {summary.hourlyBreakdown.map((h, idx) => {
+                              const height = Math.round((h.totalCalls / maxHourCalls) * 116);
+                              const x = idx * 28 + 4;
+                              return (
+                                <g key={h.hour}>
+                                  <rect
+                                    x={x}
+                                    y={128 - height}
+                                    width={18}
+                                    height={height}
+                                    rx={3}
+                                    className="fill-indigo-600"
+                                  >
+                                    <title>{`${h.hourLabel}: ${h.totalCalls} calls (${h.connectedCalls} connected)`}</title>
+                                  </rect>
+                                  {idx % 2 === 0 && (
+                                    <text
+                                      x={x + 9}
+                                      y={146}
+                                      textAnchor="middle"
+                                      className="fill-slate-500 text-[9px]"
+                                    >
+                                      {String(h.hour).padStart(2, "0")}
+                                    </text>
+                                  )}
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        </div>
+                        <p className="mt-2 text-[11px] text-slate-500">
+                          Hover any bar to inspect exact call counts for that hour window.
+                        </p>
+                        <table className="sr-only">
+                          <caption>Hourly Call Breakdown</caption>
+                          <thead>
+                            <tr>
+                              <th>Hour</th>
+                              <th>Total Calls</th>
+                              <th>Connected</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {summary.hourlyBreakdown.map((h) => (
+                              <tr key={h.hour}>
+                                <td>{h.hourLabel}</td>
+                                <td>{h.totalCalls}</td>
+                                <td>{h.connectedCalls}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </>
+                    )}
+                  </section>
+                </div>
+              );
+            })()}
 
             {activeTab === "CALL_HISTORY" && history && (
               <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -685,78 +924,90 @@ export default function ReportsPage() {
 
             {activeTab === "DAY_WISE" && summary && (
               <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs">
-                <table className="w-full text-left">
-                  <thead className="border-b border-slate-200 text-slate-600 uppercase">
-                    <tr>
-                      <th className="py-2">Date ({summary.timezone})</th>
-                      <th className="py-2">Total Calls</th>
-                      <th className="py-2">Connected</th>
-                      <th className="py-2">Total Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {summary.dayWiseBreakdown.map((d) => (
-                      <tr key={d.date}>
-                        <td className="py-2 font-medium text-slate-900">{d.date}</td>
-                        <td className="py-2">{d.totalCalls}</td>
-                        <td className="py-2">{d.connectedCalls}</td>
-                        <td className="py-2 font-mono">{formatDuration(d.totalDurationSeconds)}</td>
+                {summary.dayWiseBreakdown.length === 0 ? (
+                  <p className="text-slate-500">No day-wise call data matches active filters.</p>
+                ) : (
+                  <table className="w-full text-left">
+                    <thead className="border-b border-slate-200 text-slate-600 uppercase">
+                      <tr>
+                        <th className="py-2">Date ({summary.timezone})</th>
+                        <th className="py-2">Total Calls</th>
+                        <th className="py-2">Connected</th>
+                        <th className="py-2">Total Duration</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {summary.dayWiseBreakdown.map((d) => (
+                        <tr key={d.date}>
+                          <td className="py-2 font-medium text-slate-900">{d.date}</td>
+                          <td className="py-2">{d.totalCalls}</td>
+                          <td className="py-2">{d.connectedCalls}</td>
+                          <td className="py-2 font-mono">{formatDuration(d.totalDurationSeconds)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </section>
             )}
 
             {activeTab === "HOURLY" && summary && (
               <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs">
-                <table className="w-full text-left">
-                  <thead className="border-b border-slate-200 text-slate-600 uppercase">
-                    <tr>
-                      <th className="py-2">Hour ({summary.timezone})</th>
-                      <th className="py-2">Total Calls</th>
-                      <th className="py-2">Connected</th>
-                      <th className="py-2">Total Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {summary.hourlyBreakdown.map((h) => (
-                      <tr key={h.hour}>
-                        <td className="py-2 font-mono text-slate-900">{h.hourLabel}</td>
-                        <td className="py-2">{h.totalCalls}</td>
-                        <td className="py-2">{h.connectedCalls}</td>
-                        <td className="py-2 font-mono">{formatDuration(h.totalDurationSeconds)}</td>
+                {summary.hourlyBreakdown.length === 0 ? (
+                  <p className="text-slate-500">No hourly call activity matches active filters.</p>
+                ) : (
+                  <table className="w-full text-left">
+                    <thead className="border-b border-slate-200 text-slate-600 uppercase">
+                      <tr>
+                        <th className="py-2">Hour ({summary.timezone})</th>
+                        <th className="py-2">Total Calls</th>
+                        <th className="py-2">Connected</th>
+                        <th className="py-2">Total Duration</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {summary.hourlyBreakdown.map((h) => (
+                        <tr key={h.hour}>
+                          <td className="py-2 font-mono text-slate-900">{h.hourLabel}</td>
+                          <td className="py-2">{h.totalCalls}</td>
+                          <td className="py-2">{h.connectedCalls}</td>
+                          <td className="py-2 font-mono">{formatDuration(h.totalDurationSeconds)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </section>
             )}
 
             {activeTab === "MONTHLY" && summary && (
               <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs">
-                <table className="w-full text-left">
-                  <thead className="border-b border-slate-200 text-slate-600 uppercase">
-                    <tr>
-                      <th className="py-2">Month</th>
-                      <th className="py-2">Total Calls</th>
-                      <th className="py-2">Connected</th>
-                      <th className="py-2">Unique Clients</th>
-                      <th className="py-2">Total Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {summary.monthlyBreakdown.map((m) => (
-                      <tr key={m.month}>
-                        <td className="py-2 font-medium text-slate-900">{m.month}</td>
-                        <td className="py-2">{m.totalCalls}</td>
-                        <td className="py-2">{m.connectedCalls}</td>
-                        <td className="py-2">{m.uniqueClients}</td>
-                        <td className="py-2 font-mono">{formatDuration(m.totalDurationSeconds)}</td>
+                {summary.monthlyBreakdown.length === 0 ? (
+                  <p className="text-slate-500">No monthly breakdown matches active filters.</p>
+                ) : (
+                  <table className="w-full text-left">
+                    <thead className="border-b border-slate-200 text-slate-600 uppercase">
+                      <tr>
+                        <th className="py-2">Month</th>
+                        <th className="py-2">Total Calls</th>
+                        <th className="py-2">Connected</th>
+                        <th className="py-2">Unique Clients</th>
+                        <th className="py-2">Total Duration</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {summary.monthlyBreakdown.map((m) => (
+                        <tr key={m.month}>
+                          <td className="py-2 font-medium text-slate-900">{m.month}</td>
+                          <td className="py-2">{m.totalCalls}</td>
+                          <td className="py-2">{m.connectedCalls}</td>
+                          <td className="py-2">{m.uniqueClients}</td>
+                          <td className="py-2 font-mono">{formatDuration(m.totalDurationSeconds)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </section>
             )}
 
@@ -802,30 +1053,34 @@ export default function ReportsPage() {
 
             {activeTab === "UNIQUE_CLIENTS" && summary && (
               <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 shadow-sm text-xs">
-                <table className="w-full text-left">
-                  <thead className="border-b border-slate-200 text-slate-600 uppercase">
-                    <tr>
-                      <th className="py-2">Client</th>
-                      <th className="py-2">Phone</th>
-                      <th className="py-2">Total Calls</th>
-                      <th className="py-2">Connected</th>
-                      <th className="py-2">Total Duration</th>
-                      <th className="py-2">Last Call</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {summary.uniqueClientsList.map((uc) => (
-                      <tr key={uc.clientKey}>
-                        <td className="py-2 font-medium text-slate-900">{uc.displayName}</td>
-                        <td className="py-2 font-mono">{uc.phoneNumber}</td>
-                        <td className="py-2">{uc.totalCalls}</td>
-                        <td className="py-2">{uc.connectedCalls}</td>
-                        <td className="py-2 font-mono">{formatDuration(uc.totalDurationSeconds)}</td>
-                        <td className="py-2">{formatInOrgTimezone(uc.lastCallAt, summary.timezone)}</td>
+                {summary.uniqueClientsList.length === 0 ? (
+                  <p className="text-slate-500">No unique client calls match active filters.</p>
+                ) : (
+                  <table className="w-full text-left">
+                    <thead className="border-b border-slate-200 text-slate-600 uppercase">
+                      <tr>
+                        <th className="py-2">Client</th>
+                        <th className="py-2">Phone</th>
+                        <th className="py-2">Total Calls</th>
+                        <th className="py-2">Connected</th>
+                        <th className="py-2">Total Duration</th>
+                        <th className="py-2">Last Call</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {summary.uniqueClientsList.map((uc) => (
+                        <tr key={uc.clientKey}>
+                          <td className="py-2 font-medium text-slate-900">{uc.displayName}</td>
+                          <td className="py-2 font-mono">{uc.phoneNumber}</td>
+                          <td className="py-2">{uc.totalCalls}</td>
+                          <td className="py-2">{uc.connectedCalls}</td>
+                          <td className="py-2 font-mono">{formatDuration(uc.totalDurationSeconds)}</td>
+                          <td className="py-2">{formatInOrgTimezone(uc.lastCallAt, summary.timezone)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </section>
             )}
 
@@ -834,7 +1089,7 @@ export default function ReportsPage() {
                 <div>
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                     <Ban className="h-4 w-4" aria-hidden="true" />
-                    <span>Excluded Phone Numbers (Reports Only — EXC-001..005)</span>
+                    <span>Excluded Phone Numbers (Reports Only)</span>
                   </h2>
                   <p className="mt-1 text-slate-600">
                     Excluded numbers are omitted from Reports and Report Exports only. Records remain visible in Call Logs and Contacts per organization policy.
@@ -844,6 +1099,8 @@ export default function ReportsPage() {
                 {canManageExcluded && (
                   <form onSubmit={(e) => void handleAddExcluded(e)} className="flex flex-wrap gap-2">
                     <input
+                      id="excl-phone"
+                      name="exclPhone"
                       type="text"
                       required
                       placeholder="Phone number (e.g. +919811100099)"
@@ -852,6 +1109,8 @@ export default function ReportsPage() {
                       className="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-900"
                     />
                     <input
+                      id="excl-reason"
+                      name="exclReason"
                       type="text"
                       placeholder="Reason (optional, e.g. Internal HR)"
                       value={newExclReason}
@@ -892,7 +1151,7 @@ export default function ReportsPage() {
                         {canManageExcluded && (
                           <button
                             type="button"
-                            onClick={() => void handleRemoveExcluded(item)}
+                            onClick={() => setPendingExclusionDelete(item)}
                             className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-red-700 hover:bg-red-50"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -906,7 +1165,7 @@ export default function ReportsPage() {
               </section>
             )}
 
-            {/* Async Export Jobs Panel (EXP-003..007) */}
+            {/* Async Export Jobs Panel */}
             {canExport && (
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm text-xs">
                 <div className="flex items-center justify-between">
@@ -942,8 +1201,17 @@ export default function ReportsPage() {
                             {job.status}
                           </span>{" "}
                           <span className="text-slate-600">
-                            • {job.rowCount} rows • {formatInOrgTimezone(job.createdAt, orgTimezone)}
+                            • {job.rowCount} rows • Created {formatInOrgTimezone(job.createdAt, orgTimezone)}
                           </span>
+                          {job.expiresAt && (
+                            <span className="text-slate-500">
+                              {" "}
+                              • Expires {formatInOrgTimezone(job.expiresAt, orgTimezone)}
+                            </span>
+                          )}
+                          {job.errorMessage && (
+                            <p className="mt-1 text-red-700">{job.errorMessage}</p>
+                          )}
                         </div>
                         {job.status === "COMPLETED" && (
                           <button
@@ -964,6 +1232,19 @@ export default function ReportsPage() {
           </>
         )}
       </div>
+      <ConfirmActionModal
+        open={Boolean(pendingExclusionDelete)}
+        title="Remove Excluded Number"
+        description={
+          pendingExclusionDelete
+            ? `Remove ${pendingExclusionDelete.phoneOriginal} from report exclusions? Future reports and exports will include calls to this number.`
+            : ""
+        }
+        confirmLabel="Remove Exclusion"
+        busy={removingExclusion}
+        onConfirm={() => void handleConfirmRemoveExcluded()}
+        onCancel={() => setPendingExclusionDelete(null)}
+      />
     </AppShell>
   );
 }

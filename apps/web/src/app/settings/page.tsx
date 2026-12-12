@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import { OpsRetentionPanel } from "@/components/OpsRetentionPanel";
 import {
-  ApiClientError,
   type OrganizationView,
   changePassword,
   fetchCurrentOrganization,
@@ -24,17 +24,19 @@ export default function SettingsPage() {
   const { apiBaseUrl, accessToken, user, applySession, hasCapability, reloadSession } =
     useAuth();
   const orgId = user?.activeOrganizationId ?? null;
+  const activeMembership = user?.memberships.find((m) => m.organizationId === orgId);
   const canManageSettings = hasCapability("settings.manage");
 
   const [tab, setTab] = useState<SettingsTab>("organization");
   const [org, setOrg] = useState<OrganizationView | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Organization form state
   const [name, setName] = useState("");
   const [industry, setIndustry] = useState("");
+  const [teamSize, setTeamSize] = useState("1-10");
   const [website, setWebsite] = useState("");
   const [taxId, setTaxId] = useState("");
   const [addressLine, setAddressLine] = useState("");
@@ -43,6 +45,8 @@ export default function SettingsPage() {
   const [country, setCountry] = useState("");
   const [postalCode, setPostalCode] = useState("");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
+  const [locale, setLocale] = useState("en-IN");
+  const [currency, setCurrency] = useState("INR");
   const [workingStartTime, setWorkingStartTime] = useState("09:30");
   const [workingEndTime, setWorkingEndTime] = useState("18:30");
   const [breakDurationMinutes, setBreakDurationMinutes] = useState("60");
@@ -61,7 +65,10 @@ export default function SettingsPage() {
   const [savingPwd, setSavingPwd] = useState(false);
 
   const loadOrganization = useCallback(async () => {
-    if (!accessToken || !orgId) return;
+    if (!accessToken || !orgId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -69,6 +76,7 @@ export default function SettingsPage() {
       setOrg(data);
       setName(data.name);
       setIndustry(data.industry ?? "");
+      setTeamSize(data.teamSize ?? "1-10");
       setWebsite(data.website ?? "");
       setTaxId(data.taxId ?? "");
       setAddressLine(data.addressLine ?? "");
@@ -77,6 +85,8 @@ export default function SettingsPage() {
       setCountry(data.country ?? "");
       setPostalCode(data.postalCode ?? "");
       setTimezone(data.timezone);
+      setLocale(data.locale || "en-IN");
+      setCurrency(data.currency || "INR");
       setWorkingStartTime(data.workingStartTime.slice(0, 5));
       setWorkingEndTime(data.workingEndTime.slice(0, 5));
       setBreakDurationMinutes(String(data.breakDurationMinutes));
@@ -88,11 +98,7 @@ export default function SettingsPage() {
       );
       setRecordingRetentionDays(String(data.recordingRetentionDays));
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to load organization settings",
-      );
+      setError(toErrorAlert(err, "Unable to load organization settings"));
     } finally {
       setLoading(false);
     }
@@ -110,22 +116,25 @@ export default function SettingsPage() {
     setSavingOrg(true);
     try {
       const updated = await updateCurrentOrganization(apiBaseUrl, accessToken, orgId, {
-        name,
-        industry,
-        website,
-        taxId,
-        addressLine,
-        city,
-        state: stateName,
-        country,
-        postalCode,
+        name: name.trim(),
+        industry: industry.trim(),
+        teamSize,
+        website: website.trim(),
+        taxId: taxId.trim(),
+        addressLine: addressLine.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        country: country.trim(),
+        postalCode: postalCode.trim(),
         timezone,
+        locale: locale.trim() || "en-IN",
+        currency: currency.trim().toUpperCase() || "INR",
         workingStartTime: `${workingStartTime}:00`,
         workingEndTime: `${workingEndTime}:00`,
         breakDurationMinutes: Number(breakDurationMinutes),
         phoneMaskingEnabled,
         recordingEnabled,
-        recordingConsentNotice,
+        recordingConsentNotice: recordingConsentNotice.trim(),
         recordingStorageQuotaBytes: Math.max(1, Number(recordingQuotaMb)) * 1024 * 1024,
         recordingRetentionDays: Math.max(1, Number(recordingRetentionDays)),
       });
@@ -133,9 +142,7 @@ export default function SettingsPage() {
       await reloadSession();
       setFeedback("Organization settings saved.");
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to update settings",
-      );
+      setError(toErrorAlert(err, "Unable to update settings"));
     } finally {
       setSavingOrg(false);
     }
@@ -157,9 +164,7 @@ export default function SettingsPage() {
       setNewPassword("");
       setFeedback("Password changed and active sessions rotated.");
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to change password",
-      );
+      setError(toErrorAlert(err, "Unable to change password"));
     } finally {
       setSavingPwd(false);
     }
@@ -182,7 +187,7 @@ export default function SettingsPage() {
               ["password", "Change Password"],
               ["subscription", "Subscription & Invoices"],
               ["ops", "Data Retention & Ops"],
-              ["notifications", "Email Notifications"],
+              ["notifications", "Alerts & Notifications"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -213,14 +218,7 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         {tab === "organization" && (
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -230,7 +228,7 @@ export default function SettingsPage() {
               </div>
             ) : (
               <form onSubmit={(e) => void handleSaveOrg(e)} className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
                     <label
                       htmlFor="set-org-code"
@@ -240,6 +238,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-org-code"
+                      name="organizationCode"
                       type="text"
                       readOnly
                       value={org?.organizationCode ?? ""}
@@ -255,6 +254,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-org-name"
+                      name="name"
                       type="text"
                       disabled={!canManageSettings}
                       required
@@ -262,6 +262,27 @@ export default function SettingsPage() {
                       onChange={(e) => setName(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
                     />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="set-team-size"
+                      className="block text-xs font-medium text-slate-600"
+                    >
+                      Team Size
+                    </label>
+                    <select
+                      id="set-team-size"
+                      name="teamSize"
+                      disabled={!canManageSettings}
+                      value={teamSize}
+                      onChange={(e) => setTeamSize(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
+                    >
+                      <option value="1-10">1-10</option>
+                      <option value="11-50">11-50</option>
+                      <option value="51-200">51-200</option>
+                      <option value="200+">200+</option>
+                    </select>
                   </div>
                 </div>
 
@@ -275,6 +296,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-industry"
+                      name="industry"
                       type="text"
                       disabled={!canManageSettings}
                       value={industry}
@@ -291,6 +313,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-website"
+                      name="website"
                       type="url"
                       disabled={!canManageSettings}
                       placeholder="https://company.com"
@@ -308,6 +331,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-gstin"
+                      name="taxId"
                       type="text"
                       disabled={!canManageSettings}
                       placeholder="27AABCU9603R1ZM"
@@ -318,7 +342,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="set-address"
@@ -328,6 +352,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-address"
+                      name="addressLine"
                       type="text"
                       disabled={!canManageSettings}
                       value={addressLine}
@@ -344,10 +369,29 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-city"
+                      name="city"
                       type="text"
                       disabled={!canManageSettings}
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="set-state"
+                      className="block text-xs font-medium text-slate-600"
+                    >
+                      State (GST Billing)
+                    </label>
+                    <input
+                      id="set-state"
+                      name="state"
+                      type="text"
+                      disabled={!canManageSettings}
+                      placeholder="Maharashtra"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
                     />
                   </div>
@@ -360,6 +404,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-postal"
+                      name="postalCode"
                       type="text"
                       disabled={!canManageSettings}
                       value={postalCode}
@@ -369,8 +414,8 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-                  <div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                  <div className="sm:col-span-2">
                     <label
                       htmlFor="set-timezone"
                       className="block text-xs font-medium text-slate-600"
@@ -379,17 +424,57 @@ export default function SettingsPage() {
                     </label>
                     <select
                       id="set-timezone"
+                      name="timezone"
                       disabled={!canManageSettings}
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
                     >
-                      <option value="Asia/Kolkata">Asia/Kolkata</option>
+                      <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
                       <option value="UTC">UTC</option>
-                      <option value="America/New_York">America/New_York</option>
-                      <option value="Europe/London">Europe/London</option>
-                      <option value="Asia/Dubai">Asia/Dubai</option>
+                      <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                      <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+                      <option value="Europe/London">Europe/London (UK)</option>
+                      <option value="America/New_York">America/New_York (ET)</option>
+                      <option value="America/Chicago">America/Chicago (CT)</option>
+                      <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
                     </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="set-currency"
+                      className="block text-xs font-medium text-slate-600"
+                    >
+                      Currency
+                    </label>
+                    <input
+                      id="set-currency"
+                      name="currency"
+                      type="text"
+                      maxLength={3}
+                      disabled={!canManageSettings}
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 disabled:bg-slate-50"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="set-locale"
+                      className="block text-xs font-medium text-slate-600"
+                    >
+                      Locale
+                    </label>
+                    <input
+                      id="set-locale"
+                      name="locale"
+                      type="text"
+                      maxLength={20}
+                      disabled={!canManageSettings}
+                      value={locale}
+                      onChange={(e) => setLocale(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
+                    />
                   </div>
                   <div>
                     <label
@@ -400,6 +485,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-work-start"
+                      name="workingStartTime"
                       type="time"
                       disabled={!canManageSettings}
                       value={workingStartTime}
@@ -416,10 +502,32 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-work-end"
+                      name="workingEndTime"
                       type="time"
                       disabled={!canManageSettings}
                       value={workingEndTime}
                       onChange={(e) => setWorkingEndTime(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="set-country"
+                      className="block text-xs font-medium text-slate-600"
+                    >
+                      Country
+                    </label>
+                    <input
+                      id="set-country"
+                      name="country"
+                      type="text"
+                      disabled={!canManageSettings}
+                      placeholder="India"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
                     />
                   </div>
@@ -432,6 +540,7 @@ export default function SettingsPage() {
                     </label>
                     <input
                       id="set-break"
+                      name="breakDurationMinutes"
                       type="number"
                       min={0}
                       max={480}
@@ -446,6 +555,7 @@ export default function SettingsPage() {
                 <div className="flex items-center gap-2 pt-2">
                   <input
                     id="set-phone-masking"
+                    name="phoneMaskingEnabled"
                     type="checkbox"
                     disabled={!canManageSettings}
                     checked={phoneMaskingEnabled}
@@ -456,18 +566,19 @@ export default function SettingsPage() {
                     htmlFor="set-phone-masking"
                     className="text-sm text-slate-700"
                   >
-                    Enable phone-number masking in Call Logs (CALL-016)
+                    Enable phone-number masking in Call Logs for team members
                   </label>
                 </div>
 
                 <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-slate-900">
-                      Call Recording Policy &amp; Consent (TBD-004)
+                      Call Recording Policy &amp; Consent
                     </h2>
                     <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
                       <input
                         id="set-recording-enabled"
+                        name="recordingEnabled"
                         type="checkbox"
                         disabled={!canManageSettings}
                         checked={recordingEnabled}
@@ -487,6 +598,7 @@ export default function SettingsPage() {
                     </label>
                     <textarea
                       id="set-consent-notice"
+                      name="recordingConsentNotice"
                       rows={2}
                       maxLength={500}
                       disabled={!canManageSettings}
@@ -506,6 +618,7 @@ export default function SettingsPage() {
                       </label>
                       <input
                         id="set-recording-quota"
+                        name="recordingQuotaMb"
                         type="number"
                         min={1}
                         max={1048576}
@@ -524,6 +637,7 @@ export default function SettingsPage() {
                       </label>
                       <input
                         id="set-recording-retention"
+                        name="recordingRetentionDays"
                         type="number"
                         min={1}
                         max={3650}
@@ -570,8 +684,10 @@ export default function SettingsPage() {
                 </label>
                 <input
                   id="pwd-current"
+                  name="currentPassword"
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
@@ -586,9 +702,11 @@ export default function SettingsPage() {
                 </label>
                 <input
                   id="pwd-new"
+                  name="newPassword"
                   type="password"
                   required
                   minLength={8}
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
@@ -645,13 +763,54 @@ export default function SettingsPage() {
             accessToken={accessToken}
             organizationId={orgId}
             canManageSettings={canManageSettings}
+            timezone={org?.timezone ?? activeMembership?.timezone ?? "Asia/Kolkata"}
           />
         )}
 
         {tab === "notifications" && (
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
-            Email notification preference controls (<code>SET-006</code>) are prioritized as{" "}
-            <strong>P1</strong> per approved reconciliation <code>R-04</code>.
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-700 shadow-sm">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Alerts &amp; Delivery Channels
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Security alerts, employee invitations, and password resets are sent to your primary account email (<strong>{user?.email ?? "—"}</strong>).
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Real-time CRM &amp; Follow-up Webhooks
+                </h3>
+                <p className="mt-1 text-xs text-slate-600">
+                  Route live call events, follow-ups, and AI transcripts to Zoho CRM, Slack, or custom automation endpoints.
+                </p>
+                {hasCapability("integrations.manage") && (
+                  <Link
+                    href="/integrations"
+                    className="mt-3 inline-block rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Manage Webhooks
+                  </Link>
+                )}
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Billing &amp; Tax Invoices
+                </h3>
+                <p className="mt-1 text-xs text-slate-600">
+                  Payment receipts, grace-period notices, and downloadable GST invoices are tracked under Billing.
+                </p>
+                {hasCapability("billing.manage") && (
+                  <Link
+                    href="/billing/invoices"
+                    className="mt-3 inline-block rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                  >
+                    Open Invoices
+                  </Link>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

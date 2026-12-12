@@ -72,6 +72,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applySession, env.apiBaseUrl]);
 
+  // Proactively refresh the short-lived in-memory access JWT before its 15m TTL expires
+  // and recover gracefully when the user returns to an idle browser tab.
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    let active = true;
+    let lastRefreshedAt = Date.now();
+
+    const silentRefresh = async () => {
+      try {
+        const refreshed = await refreshSession(env.apiBaseUrl);
+        if (active) {
+          lastRefreshedAt = Date.now();
+          applySession(refreshed);
+        }
+      } catch (err) {
+        if (
+          active &&
+          err instanceof Error &&
+          "status" in err &&
+          (err as { status?: number }).status === 401
+        ) {
+          setAccessToken(null);
+          setUser(null);
+          setStatus("unauthenticated");
+        }
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void silentRefresh();
+    }, 12 * 60 * 1000);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastRefreshedAt > 10 * 60 * 1000) {
+        void silentRefresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [applySession, env.apiBaseUrl, status]);
+
   const login = useCallback(
     async (email: string, password: string, organizationId?: string) => {
       const session = await loginUser(env.apiBaseUrl, {

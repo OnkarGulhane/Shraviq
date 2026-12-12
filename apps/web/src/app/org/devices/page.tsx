@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound, ShieldAlert, Smartphone } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
-  ApiClientError,
   type DeviceView,
   type MemberView,
   type PairingTokenView,
@@ -14,10 +15,13 @@ import {
   revokeDevice,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { formatInOrgTimezone } from "@/lib/format";
 
 export default function DevicesPage() {
   const { apiBaseUrl, accessToken, user, hasCapability } = useAuth();
   const orgId = user?.activeOrganizationId ?? null;
+  const activeMembership = user?.memberships.find((m) => m.organizationId === orgId);
+  const orgTimezone = activeMembership?.timezone ?? "Asia/Kolkata";
   const canManageDevices = hasCapability("devices.manage");
   const canPairSelf = canManageDevices || hasCapability("calls.read.own");
 
@@ -29,8 +33,10 @@ export default function DevicesPage() {
 
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<DeviceView | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!accessToken || !orgId || !canPairSelf) {
@@ -49,9 +55,7 @@ export default function DevicesPage() {
       setDevices(devicesRes);
       setMembers(membersRes.filter((m) => m.status === "ACTIVE"));
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load devices",
-      );
+      setError(toErrorAlert(err, "Failed to load devices"));
     } finally {
       setLoading(false);
     }
@@ -78,35 +82,26 @@ export default function DevicesPage() {
       setPairingResult(token);
       setFeedback("Short-lived pairing token generated (expires in 10 minutes, single use).");
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to generate pairing token",
-      );
+      setError(toErrorAlert(err, "Unable to generate pairing token"));
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleRevoke = async (device: DeviceView) => {
-    if (!accessToken || !orgId) return;
-    if (
-      !window.confirm(
-        `Revoke ${device.model} for ${device.employeeName}? Syncing from this device will stop immediately.`,
-      )
-    ) {
-      return;
-    }
+  const handleConfirmRevoke = async () => {
+    if (!accessToken || !orgId || !pendingRevoke) return;
+    setRevoking(true);
     setError(null);
     setFeedback(null);
     try {
-      await revokeDevice(apiBaseUrl, accessToken, orgId, device.id);
-      setFeedback(`Revoked device ${device.model}.`);
+      await revokeDevice(apiBaseUrl, accessToken, orgId, pendingRevoke.id);
+      setFeedback(`Revoked device ${pendingRevoke.model}.`);
+      setPendingRevoke(null);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to revoke device",
-      );
+      setError(toErrorAlert(err, "Unable to revoke device"));
+    } finally {
+      setRevoking(false);
     }
   };
 
@@ -143,14 +138,7 @@ export default function DevicesPage() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-2">
@@ -170,6 +158,8 @@ export default function DevicesPage() {
           >
             {canManageDevices && members.length > 0 && (
               <select
+                id="pairing-target-user"
+                name="targetUserId"
                 aria-label="Target employee"
                 value={selectedUserId}
                 onChange={(e) => setSelectedUserId(e.target.value)}
@@ -204,7 +194,7 @@ export default function DevicesPage() {
                     {pairingResult.pairingToken}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Expires at: {new Date(pairingResult.expiresAt).toLocaleString()}
+                    Expires at: {formatInOrgTimezone(pairingResult.expiresAt, orgTimezone)} ({orgTimezone})
                   </p>
                 </div>
                 <button
@@ -270,11 +260,11 @@ export default function DevicesPage() {
                     </td>
                     <td className="px-4 py-3 text-xs">
                       {device.recordingCapable ? (
-                        <span className="rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
+                        <span className="inline-block whitespace-nowrap rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
                           Recording Supported
                         </span>
                       ) : (
-                        <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                        <span className="inline-block whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
                           Metadata Only (Recording Unavailable)
                         </span>
                       )}
@@ -284,7 +274,9 @@ export default function DevicesPage() {
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {device.lastSyncAt ? (
-                        <span>{new Date(device.lastSyncAt).toLocaleString()}</span>
+                        <span className="whitespace-nowrap">
+                          {formatInOrgTimezone(device.lastSyncAt, orgTimezone)}
+                        </span>
                       ) : (
                         <span>Not synced yet</span>
                       )}
@@ -316,7 +308,7 @@ export default function DevicesPage() {
                         {device.status !== "REVOKED" ? (
                           <button
                             type="button"
-                            onClick={() => void handleRevoke(device)}
+                            onClick={() => setPendingRevoke(device)}
                             className="rounded border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                           >
                             Revoke
@@ -333,6 +325,19 @@ export default function DevicesPage() {
           )}
         </section>
       </div>
+      <ConfirmActionModal
+        open={Boolean(pendingRevoke)}
+        title="Revoke Paired Device"
+        description={
+          pendingRevoke
+            ? `Revoke ${pendingRevoke.model} for ${pendingRevoke.employeeName}? Syncing from this device will stop immediately until re-paired.`
+            : ""
+        }
+        confirmLabel="Revoke Device"
+        busy={revoking}
+        onConfirm={() => void handleConfirmRevoke()}
+        onCancel={() => setPendingRevoke(null)}
+      />
     </AppShell>
   );
 }

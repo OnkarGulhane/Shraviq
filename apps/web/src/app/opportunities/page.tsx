@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Briefcase, History, Plus, RotateCcw, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
-  ApiClientError,
   type ContactSummaryView,
   type MemberView,
   type OpportunitiesPageResponse,
@@ -24,6 +24,7 @@ import {
   formatCurrencyAmount,
   formatDuration,
   formatInOrgTimezone,
+  orgDateRangeBoundaryToUtcIso,
 } from "@/lib/format";
 
 export default function OpportunitiesPage() {
@@ -40,7 +41,7 @@ export default function OpportunitiesPage() {
   const [contacts, setContacts] = useState<ContactSummaryView[]>([]);
   const [members, setMembers] = useState<MemberView[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [ownerFilter, setOwnerFilter] = useState("");
@@ -50,11 +51,14 @@ export default function OpportunitiesPage() {
   const [toDate, setToDate] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState("lastActivityAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(0);
 
   // Create form
   const [showCreate, setShowCreate] = useState(false);
   const [contactId, setContactId] = useState("");
+  const [ownerUserId, setOwnerUserId] = useState("");
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("50000");
   const [currency, setCurrency] = useState("INR");
@@ -72,6 +76,30 @@ export default function OpportunitiesPage() {
   const [reopenReason, setReopenReason] = useState("");
   const [detail, setDetail] = useState<OpportunityDetailView | null>(null);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDetail(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const loadMetadata = useCallback(async () => {
+    if (!accessToken || !orgId || !canManageDeals) return;
+    const [contactsRes, memberRes] = await Promise.all([
+      hasCapability("contacts.manage")
+        ? listContacts(apiBaseUrl, accessToken, orgId, { size: 100 }).catch(() => ({
+            items: [],
+          }))
+        : Promise.resolve({ items: [] }),
+      hasCapability("members.manage") || canFilterByOwner
+        ? listMembers(apiBaseUrl, accessToken, orgId).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    setContacts(contactsRes.items);
+    setMembers(memberRes.filter((m) => m.status === "ACTIVE"));
+  }, [accessToken, apiBaseUrl, canFilterByOwner, canManageDeals, hasCapability, orgId]);
+
   const loadData = useCallback(async () => {
     if (!accessToken || !orgId || !canManageDeals) {
       setLoading(false);
@@ -80,56 +108,66 @@ export default function OpportunitiesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [oppRes, contactsRes, memberRes] = await Promise.all([
-        listOpportunities(apiBaseUrl, accessToken, orgId, {
-          ownerUserId: ownerFilter || undefined,
-          status: statusFilter,
-          dateBasis,
-          from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : undefined,
-          to: toDate ? new Date(`${toDate}T23:59:59Z`).toISOString() : undefined,
-          search: search || undefined,
-          page,
-          size: 20,
-        }),
-        hasCapability("contacts.manage")
-          ? listContacts(apiBaseUrl, accessToken, orgId, { size: 50 }).catch(() => ({
-              items: [],
-            }))
-          : Promise.resolve({ items: [] }),
-        hasCapability("members.manage") || canFilterByOwner
-          ? listMembers(apiBaseUrl, accessToken, orgId).catch(() => [])
-          : Promise.resolve([]),
-      ]);
+      const oppRes = await listOpportunities(apiBaseUrl, accessToken, orgId, {
+        ownerUserId: ownerFilter || undefined,
+        status: statusFilter,
+        dateBasis,
+        from: fromDate
+          ? orgDateRangeBoundaryToUtcIso(fromDate, "start", orgTimezone) || undefined
+          : undefined,
+        to: toDate
+          ? orgDateRangeBoundaryToUtcIso(toDate, "end", orgTimezone) || undefined
+          : undefined,
+        search: search || undefined,
+        sortBy,
+        sortDir,
+        page,
+        size: 20,
+      });
       setData(oppRes);
-      setContacts(contactsRes.items);
-      setMembers(memberRes.filter((m) => m.status === "ACTIVE"));
       setCurrency(oppRes.summary.currency || "INR");
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to load opportunities",
-      );
+      setError(toErrorAlert(err, "Unable to load opportunities"));
     } finally {
       setLoading(false);
     }
   }, [
     accessToken,
     apiBaseUrl,
-    canFilterByOwner,
     canManageDeals,
     dateBasis,
     fromDate,
-    hasCapability,
     orgId,
+    orgTimezone,
     ownerFilter,
     page,
     search,
+    sortBy,
+    sortDir,
     statusFilter,
     toDate,
   ]);
 
   useEffect(() => {
+    void loadMetadata();
+  }, [loadMetadata]);
+
+  useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleClearFilters = () => {
+    setSearchInput("");
+    setSearch("");
+    setOwnerFilter("");
+    setStatusFilter("");
+    setDateBasis("lastActivityAt");
+    setFromDate("");
+    setToDate("");
+    setSortBy("lastActivityAt");
+    setSortDir("desc");
+    setPage(0);
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,6 +178,7 @@ export default function OpportunitiesPage() {
     try {
       const created = await createOpportunity(apiBaseUrl, accessToken, orgId, {
         contactId,
+        ownerUserId: canFilterByOwner && ownerUserId ? ownerUserId : undefined,
         title: title.trim(),
         amount: Number(amount || 0),
         currency: currency.trim().toUpperCase(),
@@ -148,14 +187,14 @@ export default function OpportunitiesPage() {
       });
       setShowCreate(false);
       setTitle("");
+      setOwnerUserId("");
+      setExpectedCloseDate("");
       setNotes("");
       setDetail(created);
       setFeedback(`Opportunity "${created.title}" created.`);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to create opportunity",
-      );
+      setError(toErrorAlert(err, "Unable to create opportunity"));
     } finally {
       setCreating(false);
     }
@@ -183,9 +222,7 @@ export default function OpportunitiesPage() {
       setFeedback(`Deal "${updated.title}" closed as ${updated.status}.`);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to close opportunity",
-      );
+      setError(toErrorAlert(err, "Unable to close opportunity"));
     }
   };
 
@@ -208,9 +245,7 @@ export default function OpportunitiesPage() {
       setFeedback(`Deal "${updated.title}" reopened with prior closure history preserved.`);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to reopen opportunity",
-      );
+      setError(toErrorAlert(err, "Unable to reopen opportunity"));
     }
   };
 
@@ -221,9 +256,7 @@ export default function OpportunitiesPage() {
       const d = await getOpportunityDetail(apiBaseUrl, accessToken, orgId, id);
       setDetail(d);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to load deal history",
-      );
+      setError(toErrorAlert(err, "Unable to load deal history"));
     }
   };
 
@@ -242,6 +275,14 @@ export default function OpportunitiesPage() {
 
   const summary = data?.summary;
   const distributionTotal = Math.max(1, summary?.totalDeals ?? 0);
+  const distributionRows = summary
+    ? [
+        { label: "Open", count: summary.openDeals, bar: "bg-sky-600" },
+        { label: "Closed Won", count: summary.closedWonDeals, bar: "bg-emerald-600" },
+        { label: "Closed Lost", count: summary.closedLostDeals, bar: "bg-red-600" },
+        { label: "Reopened", count: summary.reopenedDeals, bar: "bg-amber-500" },
+      ]
+    : [];
 
   return (
     <AppShell>
@@ -252,7 +293,9 @@ export default function OpportunitiesPage() {
               Opportunities &amp; Deals
             </h1>
             <p className="mt-1 text-xs text-slate-600">
-              Pipeline tracking with explicit date basis (<strong>{data?.dateBasis ?? dateBasis}</strong>) and preserved closure history ({orgTimezone})
+              Pipeline tracking with explicit date basis (
+              <strong>{data?.dateBasis ?? dateBasis}</strong>) and preserved closure history (
+              {orgTimezone})
               {data?.phoneMaskingApplied && " • Phone masking enabled for your role"}
             </p>
           </div>
@@ -275,14 +318,7 @@ export default function OpportunitiesPage() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         {/* KPI Cards */}
         {summary && (
@@ -325,7 +361,7 @@ export default function OpportunitiesPage() {
           </section>
         )}
 
-        {/* Accessible Status Distribution Bar */}
+        {/* Accessible Status Distribution Bar + Tabular Equivalent */}
         {summary && (
           <section
             aria-label="Deal status distribution"
@@ -335,17 +371,14 @@ export default function OpportunitiesPage() {
               Deal Status Distribution ({summary.totalDeals} total • Pipeline{" "}
               {formatCurrencyAmount(summary.totalPipelineValue, summary.currency)})
             </h2>
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4 text-xs">
-              {[
-                { label: "Open", count: summary.openDeals, bar: "bg-sky-600" },
-                { label: "Closed Won", count: summary.closedWonDeals, bar: "bg-emerald-600" },
-                { label: "Closed Lost", count: summary.closedLostDeals, bar: "bg-red-600" },
-                { label: "Reopened", count: summary.reopenedDeals, bar: "bg-amber-500" },
-              ].map((row) => (
+            <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-4">
+              {distributionRows.map((row) => (
                 <div key={row.label} className="space-y-1">
                   <div className="flex justify-between">
                     <span className="font-medium text-slate-700">{row.label}</span>
-                    <span className="font-mono text-slate-600">{row.count}</span>
+                    <span className="font-mono text-slate-600">
+                      {row.count} ({Math.round((row.count / distributionTotal) * 100)}%)
+                    </span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div
@@ -358,19 +391,38 @@ export default function OpportunitiesPage() {
                 </div>
               ))}
             </div>
+            <table className="sr-only">
+              <caption>Deal status breakdown</caption>
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>Count</th>
+                  <th>Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                {distributionRows.map((row) => (
+                  <tr key={row.label}>
+                    <td>{row.label}</td>
+                    <td>{row.count}</td>
+                    <td>{Math.round((row.count / distributionTotal) * 100)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
         )}
 
         {showCreate && (
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Create Opportunity
-            </h2>
+            <h2 className="text-sm font-semibold text-slate-900">Create Opportunity</h2>
             <form
               onSubmit={(e) => void handleCreate(e)}
               className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"
             >
               <select
+                id="opp-create-contact"
+                name="contactId"
                 required
                 aria-label="Opportunity contact"
                 value={contactId}
@@ -385,6 +437,8 @@ export default function OpportunitiesPage() {
                 ))}
               </select>
               <input
+                id="opp-create-title"
+                name="title"
                 type="text"
                 required
                 placeholder="Opportunity title *"
@@ -394,6 +448,8 @@ export default function OpportunitiesPage() {
               />
               <div className="flex gap-2">
                 <input
+                  id="opp-create-amount"
+                  name="amount"
                   type="number"
                   step="0.01"
                   min="0"
@@ -403,6 +459,8 @@ export default function OpportunitiesPage() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
                 />
                 <input
+                  id="opp-create-currency"
+                  name="currency"
                   type="text"
                   maxLength={3}
                   aria-label="Currency"
@@ -412,13 +470,34 @@ export default function OpportunitiesPage() {
                 />
               </div>
               <input
+                id="opp-create-close-date"
+                name="expectedCloseDate"
                 type="date"
                 aria-label="Expected close date"
                 value={expectedCloseDate}
                 onChange={(e) => setExpectedCloseDate(e.target.value)}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
               />
+              {canFilterByOwner && members.length > 0 && (
+                <select
+                  id="opp-create-owner"
+                  name="ownerUserId"
+                  aria-label="Assign opportunity owner"
+                  value={ownerUserId}
+                  onChange={(e) => setOwnerUserId(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                >
+                  <option value="">Owner: Default (You)</option>
+                  {members.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.fullName}
+                    </option>
+                  ))}
+                </select>
+              )}
               <input
+                id="opp-create-notes"
+                name="notes"
                 type="text"
                 placeholder="Deal notes"
                 value={notes}
@@ -448,6 +527,8 @@ export default function OpportunitiesPage() {
               className="flex gap-2 sm:col-span-2"
             >
               <input
+                id="opp-filter-search"
+                name="search"
                 type="text"
                 aria-label="Search deals"
                 placeholder="Search deal title, client, phone..."
@@ -464,6 +545,8 @@ export default function OpportunitiesPage() {
             </form>
 
             <select
+              id="opp-filter-status"
+              name="statusFilter"
               aria-label="Deal status filter"
               value={statusFilter}
               onChange={(e) => {
@@ -480,6 +563,8 @@ export default function OpportunitiesPage() {
             </select>
 
             <select
+              id="opp-filter-date-basis"
+              name="dateBasis"
               aria-label="Date basis"
               value={dateBasis}
               onChange={(e) => {
@@ -494,6 +579,8 @@ export default function OpportunitiesPage() {
             </select>
 
             <input
+              id="opp-filter-from-date"
+              name="fromDate"
               type="date"
               aria-label="From date"
               value={fromDate}
@@ -505,6 +592,8 @@ export default function OpportunitiesPage() {
             />
 
             <input
+              id="opp-filter-to-date"
+              name="toDate"
               type="date"
               aria-label="To date"
               value={toDate}
@@ -515,29 +604,59 @@ export default function OpportunitiesPage() {
               className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
             />
           </div>
-          {canFilterByOwner && members.length > 0 && (
-            <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {canFilterByOwner && members.length > 0 && (
+                <select
+                  id="opp-filter-owner"
+                  name="ownerFilter"
+                  aria-label="Owner filter"
+                  value={ownerFilter}
+                  onChange={(e) => {
+                    setOwnerFilter(e.target.value);
+                    setPage(0);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                >
+                  <option value="">All Employees</option>
+                  {members.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.fullName}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <select
-                aria-label="Owner filter"
-                value={ownerFilter}
+                id="opp-sort-by"
+                name="sortBy"
+                aria-label="Sort deals"
+                value={`${sortBy}:${sortDir}`}
                 onChange={(e) => {
-                  setOwnerFilter(e.target.value);
+                  const [field = "lastActivityAt", dir = "desc"] = e.target.value.split(":");
+                  setSortBy(field);
+                  setSortDir(dir === "asc" ? "asc" : "desc");
                   setPage(0);
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
               >
-                <option value="">All Employees</option>
-                {members.map((m) => (
-                  <option key={m.userId} value={m.userId}>
-                    {m.fullName}
-                  </option>
-                ))}
+                <option value="lastActivityAt:desc">Sort: Last Activity</option>
+                <option value="amount:desc">Sort: Highest Value</option>
+                <option value="createdAt:desc">Sort: Newest Created</option>
               </select>
             </div>
-          )}
+
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="text-xs font-medium text-slate-600 underline hover:text-slate-900"
+            >
+              Clear Filters
+            </button>
+          </div>
         </section>
 
-        {/* Close / Reopen Inline Modals */}
+        {/* Close / Reopen Inline Forms */}
         {closingTarget && (
           <section className="rounded-xl border border-indigo-300 bg-indigo-50 p-4 shadow-sm">
             <h2 className="text-sm font-semibold text-slate-900">
@@ -548,6 +667,8 @@ export default function OpportunitiesPage() {
               className="mt-3 flex flex-wrap items-center gap-2"
             >
               <select
+                id="opp-close-outcome"
+                name="closeOutcome"
                 aria-label="Closing outcome"
                 value={closeOutcome}
                 onChange={(e) =>
@@ -559,6 +680,8 @@ export default function OpportunitiesPage() {
                 <option value="CLOSED_LOST">Closed Lost</option>
               </select>
               <input
+                id="opp-close-reason"
+                name="closeReason"
                 type="text"
                 required
                 placeholder="Required closing reason..."
@@ -593,6 +716,8 @@ export default function OpportunitiesPage() {
               className="mt-3 flex flex-wrap items-center gap-2"
             >
               <input
+                id="opp-reopen-reason"
+                name="reopenReason"
                 type="text"
                 required
                 placeholder="Reason for reopening..."
@@ -629,7 +754,7 @@ export default function OpportunitiesPage() {
             </div>
           ) : (
             <>
-              <table className="w-full text-left text-xs">
+              <table className="min-w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-600">
                   <tr>
                     <th className="px-4 py-3">Opportunity / Contact</th>
@@ -656,13 +781,14 @@ export default function OpportunitiesPage() {
                           </p>
                         </td>
                         <td className="px-4 py-3 text-slate-700">{item.ownerName}</td>
-                        <td className="px-4 py-3 font-medium text-slate-900">
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
                           {formatCurrencyAmount(item.amount, item.currency)}
                         </td>
-                        <td className="px-4 py-3 text-slate-700">
-                          {item.totalCalls} calls ({formatDuration(item.totalDurationSeconds)})
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                          {item.totalCalls} {item.totalCalls === 1 ? "call" : "calls"} (
+                          {formatDuration(item.totalDurationSeconds)})
                         </td>
-                        <td className="px-4 py-3 text-slate-600">
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                           {formatInOrgTimezone(item.lastCallAt, orgTimezone)}
                         </td>
                         <td className="px-4 py-3 text-slate-700">{item.closeCount}</td>
@@ -746,41 +872,104 @@ export default function OpportunitiesPage() {
           )}
         </section>
 
+        {/* Opportunity Detail & Transition History Drawer */}
         {detail && (
-          <section
-            aria-label="Opportunity transition history"
-            className="rounded-xl border border-slate-300 bg-white p-5 shadow-sm text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Transition History: {detail.title}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close history"
-                onClick={() => setDetail(null)}
-                className="rounded p-1 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-            <ul className="mt-3 space-y-2">
-              {detail.history.map((h) => (
-                <li
-                  key={h.id}
-                  className="rounded-lg border border-slate-200 bg-slate-50 p-3"
+          <div className="fixed inset-0 z-40 flex justify-end">
+            <div
+              className="fixed inset-0 bg-slate-900/40"
+              onClick={() => setDetail(null)}
+            />
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label="Opportunity transition history"
+              className="relative z-10 h-full w-full max-w-lg overflow-y-auto border-l border-slate-200 bg-white p-6 text-xs shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Transition History: {detail.title}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Close history"
+                  onClick={() => setDetail(null)}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-100"
                 >
-                  <p className="font-semibold text-slate-900">
-                    {h.previousStatus ?? "START"} → {h.newStatus}
-                  </p>
-                  <p className="mt-0.5 text-slate-600">
-                    {h.reason ?? "—"} • {h.changedByName} at{" "}
-                    {formatInOrgTimezone(h.changedAt, orgTimezone)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <dl className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div>
+                  <dt className="text-slate-500">Contact</dt>
+                  <dd className="font-medium text-slate-900">
+                    {detail.contactName}
+                    {detail.contactPhone ? ` (${detail.contactPhone})` : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Owner</dt>
+                  <dd className="font-medium text-slate-900">{detail.ownerName}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Value</dt>
+                  <dd className="font-semibold text-slate-900">
+                    {formatCurrencyAmount(detail.amount, detail.currency)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Status</dt>
+                  <dd className="font-semibold text-slate-900">{detail.status}</dd>
+                </div>
+                {detail.expectedCloseDate && (
+                  <div>
+                    <dt className="text-slate-500">Expected Close Date</dt>
+                    <dd className="text-slate-800">{detail.expectedCloseDate}</dd>
+                  </div>
+                )}
+                {detail.actualCloseAt && (
+                  <div>
+                    <dt className="text-slate-500">Closed At</dt>
+                    <dd className="text-slate-800">
+                      {formatInOrgTimezone(detail.actualCloseAt, orgTimezone)}
+                    </dd>
+                  </div>
+                )}
+                {detail.closeReason && (
+                  <div className="col-span-2">
+                    <dt className="text-slate-500">Latest Close Reason</dt>
+                    <dd className="text-slate-800">{detail.closeReason}</dd>
+                  </div>
+                )}
+                {detail.notes && (
+                  <div className="col-span-2">
+                    <dt className="text-slate-500">Deal Notes</dt>
+                    <dd className="text-slate-800">{detail.notes}</dd>
+                  </div>
+                )}
+              </dl>
+
+              <h3 className="mt-5 font-semibold uppercase tracking-wider text-slate-600">
+                Status Transitions ({detail.history.length})
+              </h3>
+              <ul className="mt-2 space-y-2">
+                {detail.history.map((h) => (
+                  <li
+                    key={h.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-3"
+                  >
+                    <p className="font-semibold text-slate-900">
+                      {h.previousStatus ?? "START"} → {h.newStatus}
+                    </p>
+                    <p className="mt-0.5 text-slate-600">
+                      {h.reason ?? "—"} • {h.changedByName} at{" "}
+                      {formatInOrgTimezone(h.changedAt, orgTimezone)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
         )}
       </div>
     </AppShell>

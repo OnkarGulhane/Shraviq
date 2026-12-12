@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
-  ApiClientError,
   type InvitationView,
   type MemberView,
   type OrganizationRole,
@@ -16,10 +17,13 @@ import {
   updateMember,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { formatInOrgTimezone } from "@/lib/format";
 
 export default function EmployeesPage() {
   const { apiBaseUrl, accessToken, user, hasCapability } = useAuth();
   const orgId = user?.activeOrganizationId ?? null;
+  const activeMembership = user?.memberships.find((m) => m.organizationId === orgId);
+  const orgTimezone = activeMembership?.timezone ?? "Asia/Kolkata";
   const canManageMembers = hasCapability("members.manage");
   const canViewTeamMembers = hasCapability("calls.read.team");
 
@@ -27,13 +31,26 @@ export default function EmployeesPage() {
   const [invitations, setInvitations] = useState<InvitationView[]>([]);
   const [teams, setTeams] = useState<TeamView[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<OrganizationRole>("EMPLOYEE");
   const [inviteTeamId, setInviteTeamId] = useState("");
   const [inviting, setInviting] = useState(false);
+
+  const [editingManagedMemberId, setEditingManagedMemberId] = useState<string | null>(
+    null,
+  );
+  const [managedDraftIds, setManagedDraftIds] = useState<string[]>([]);
+  const [savingManagedTeams, setSavingManagedTeams] = useState(false);
+
+  const [confirmModal, setConfirmModal] = useState<
+    | { type: "deactivate"; member: MemberView }
+    | { type: "revokeInvite"; invitation: InvitationView }
+    | null
+  >(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!accessToken || !orgId || (!canManageMembers && !canViewTeamMembers)) {
@@ -54,9 +71,7 @@ export default function EmployeesPage() {
       setTeams(teamsRes);
       setInvitations(invitesRes);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load members",
-      );
+      setError(toErrorAlert(err, "Failed to load members"));
     } finally {
       setLoading(false);
     }
@@ -74,7 +89,7 @@ export default function EmployeesPage() {
     setInviting(true);
     try {
       await createInvitation(apiBaseUrl, accessToken, orgId, {
-        email: inviteEmail,
+        email: inviteEmail.trim(),
         role: inviteRole,
         teamId: inviteTeamId || null,
       });
@@ -83,27 +98,14 @@ export default function EmployeesPage() {
       setFeedback("Invitation created and queued via email adapter.");
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to create invitation",
-      );
+      setError(toErrorAlert(err, "Unable to create invitation"));
     } finally {
       setInviting(false);
     }
   };
 
-  const handleStatusToggle = async (member: MemberView) => {
+  const applyMemberStatus = async (member: MemberView, nextStatus: "ACTIVE" | "DEACTIVATED") => {
     if (!accessToken || !orgId) return;
-    const nextStatus = member.status === "ACTIVE" ? "DEACTIVATED" : "ACTIVE";
-    if (
-      nextStatus === "DEACTIVATED" &&
-      !window.confirm(
-        `Deactivate ${member.fullName} (${member.email})? They will immediately lose organization access.`,
-      )
-    ) {
-      return;
-    }
     setError(null);
     setFeedback(null);
     try {
@@ -113,9 +115,15 @@ export default function EmployeesPage() {
       setFeedback(`Updated membership status for ${member.email} to ${nextStatus}.`);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to update member",
-      );
+      setError(toErrorAlert(err, "Unable to update member"));
+    }
+  };
+
+  const handleStatusToggleClick = (member: MemberView) => {
+    if (member.status === "ACTIVE") {
+      setConfirmModal({ type: "deactivate", member });
+    } else {
+      void applyMemberStatus(member, "ACTIVE");
     }
   };
 
@@ -130,9 +138,7 @@ export default function EmployeesPage() {
       setFeedback(`Updated role for ${member.email} to ${nextRole}.`);
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to update role",
-      );
+      setError(toErrorAlert(err, "Unable to update role"));
     }
   };
 
@@ -149,25 +155,63 @@ export default function EmployeesPage() {
       );
       await loadData();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Unable to assign team",
-      );
+      setError(toErrorAlert(err, "Unable to assign team"));
     }
   };
 
-  const handleRevokeInvite = async (inv: InvitationView) => {
+  const handleOpenManagedTeams = (member: MemberView) => {
+    setEditingManagedMemberId(member.membershipId);
+    setManagedDraftIds(member.managedTeamIds);
+  };
+
+  const handleSaveManagedTeams = async (member: MemberView) => {
     if (!accessToken || !orgId) return;
-    if (!window.confirm(`Revoke invitation for ${inv.email}?`)) {
-      return;
-    }
+    setSavingManagedTeams(true);
     setError(null);
+    setFeedback(null);
     try {
-      await revokeInvitation(apiBaseUrl, accessToken, orgId, inv.id);
+      await updateMember(apiBaseUrl, accessToken, orgId, member.membershipId, {
+        managedTeamIds: managedDraftIds,
+      });
+      setEditingManagedMemberId(null);
+      setFeedback(`Updated managed teams for ${member.fullName}.`);
       await loadData();
     } catch (err) {
+      setError(toErrorAlert(err, "Unable to update managed teams"));
+    } finally {
+      setSavingManagedTeams(false);
+    }
+  };
+
+  const handleConfirmModal = async () => {
+    if (!accessToken || !orgId || !confirmModal) return;
+    setConfirmBusy(true);
+    setError(null);
+    try {
+      if (confirmModal.type === "deactivate") {
+        await applyMemberStatus(confirmModal.member, "DEACTIVATED");
+      } else {
+        await revokeInvitation(
+          apiBaseUrl,
+          accessToken,
+          orgId,
+          confirmModal.invitation.id,
+        );
+        setFeedback(`Revoked invitation for ${confirmModal.invitation.email}.`);
+        await loadData();
+      }
+      setConfirmModal(null);
+    } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.message : "Unable to revoke invite",
+        toErrorAlert(
+          err,
+          confirmModal.type === "deactivate"
+            ? "Unable to deactivate member"
+            : "Unable to revoke invite",
+        ),
       );
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -183,6 +227,10 @@ export default function EmployeesPage() {
       </AppShell>
     );
   }
+
+  const activeOwnerCount = members.filter(
+    (m) => m.role === "OWNER" && m.status === "ACTIVE",
+  ).length;
 
   return (
     <AppShell>
@@ -203,14 +251,7 @@ export default function EmployeesPage() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         {canManageMembers && (
           <form
@@ -220,14 +261,20 @@ export default function EmployeesPage() {
             <h2 className="text-sm font-semibold text-slate-900">Invite Employee</h2>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
               <input
+                id="invite-email"
+                name="inviteEmail"
                 type="email"
                 required
+                aria-label="Invitee work email"
                 placeholder="employee@company.com"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
               <select
+                id="invite-role"
+                name="inviteRole"
+                aria-label="Invitee role"
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as OrganizationRole)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
@@ -239,6 +286,9 @@ export default function EmployeesPage() {
                 {user?.activeRole === "OWNER" && <option value="OWNER">Owner</option>}
               </select>
               <select
+                id="invite-team"
+                name="inviteTeamId"
+                aria-label="Invitee team"
                 value={inviteTeamId}
                 onChange={(e) => setInviteTeamId(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
@@ -275,85 +325,192 @@ export default function EmployeesPage() {
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Team</th>
+                  <th className="px-4 py-3">Team &amp; Manager Scope</th>
                   <th className="px-4 py-3">Status</th>
                   {canManageMembers && <th className="px-4 py-3">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {members.map((member) => (
-                  <tr key={member.membershipId}>
-                    <td className="px-4 py-3 font-medium text-slate-900">
-                      {member.fullName}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">{member.email}</td>
-                    <td className="px-4 py-3">
-                      {canManageMembers ? (
-                        <select
-                          aria-label={`Role for ${member.email}`}
-                          value={member.role}
-                          onChange={(e) =>
-                            void handleRoleChange(member, e.target.value as OrganizationRole)
-                          }
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                        >
-                          <option value="OWNER">OWNER</option>
-                          <option value="ADMIN">ADMIN</option>
-                          <option value="MANAGER">MANAGER</option>
-                          <option value="EMPLOYEE">EMPLOYEE</option>
-                          <option value="BILLING_USER">BILLING_USER</option>
-                        </select>
-                      ) : (
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium">
-                          {member.role}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {canManageMembers ? (
-                        <select
-                          aria-label={`Team for ${member.email}`}
-                          value={member.teamId ?? ""}
-                          onChange={(e) => void handleTeamChange(member, e.target.value)}
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                        >
-                          <option value="">Unassigned</option>
-                          {teams.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-xs text-slate-600">
-                          {teams.find((t) => t.id === member.teamId)?.name ?? "Unassigned"}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          member.status === "ACTIVE"
-                            ? "bg-emerald-100 text-emerald-900"
-                            : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        Status: {member.status}
-                      </span>
-                    </td>
-                    {canManageMembers && (
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => void handleStatusToggle(member)}
-                          className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          {member.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
-                        </button>
+                {members.map((member) => {
+                  const isSelf = member.userId === user?.userId;
+                  const isSoleOwner =
+                    member.role === "OWNER" &&
+                    member.status === "ACTIVE" &&
+                    activeOwnerCount <= 1;
+                  const canEditRole =
+                    canManageMembers &&
+                    !(member.role === "OWNER" && user?.activeRole !== "OWNER") &&
+                    !isSoleOwner;
+                  const managedNames = member.managedTeamIds
+                    .map((id) => teams.find((t) => t.id === id)?.name)
+                    .filter((n): n is string => Boolean(n));
+
+                  return (
+                    <tr key={member.membershipId}>
+                      <td className="px-4 py-3 font-medium text-slate-900">
+                        {member.fullName}
+                        {isSelf && (
+                          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            You
+                          </span>
+                        )}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="px-4 py-3 text-slate-600">{member.email}</td>
+                      <td className="px-4 py-3">
+                        {canEditRole ? (
+                          <select
+                            aria-label={`Role for ${member.email}`}
+                            value={member.role}
+                            onChange={(e) =>
+                              void handleRoleChange(member, e.target.value as OrganizationRole)
+                            }
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                          >
+                            {user?.activeRole === "OWNER" && (
+                              <option value="OWNER">OWNER</option>
+                            )}
+                            <option value="ADMIN">ADMIN</option>
+                            <option value="MANAGER">MANAGER</option>
+                            <option value="EMPLOYEE">EMPLOYEE</option>
+                            <option value="BILLING_USER">BILLING_USER</option>
+                          </select>
+                        ) : (
+                          <span
+                            className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800"
+                            title={
+                              isSoleOwner
+                                ? "Organization requires at least one active owner"
+                                : undefined
+                            }
+                          >
+                            {member.role}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="space-y-1.5">
+                          {canManageMembers ? (
+                            <select
+                              aria-label={`Team for ${member.email}`}
+                              value={member.teamId ?? ""}
+                              onChange={(e) => void handleTeamChange(member, e.target.value)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                            >
+                              <option value="">Unassigned</option>
+                              {teams.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-xs text-slate-600">
+                              {teams.find((t) => t.id === member.teamId)?.name ?? "Unassigned"}
+                            </span>
+                          )}
+
+                          {member.role === "MANAGER" && canManageMembers && teams.length > 0 && (
+                            <div className="text-xs">
+                              {editingManagedMemberId === member.membershipId ? (
+                                <div className="mt-1 space-y-1.5 rounded border border-slate-200 bg-slate-50 p-2">
+                                  <p className="text-[11px] font-semibold text-slate-700">
+                                    Teams Managed:
+                                  </p>
+                                  <div className="flex flex-wrap gap-2">
+                                    {teams.map((t) => (
+                                      <label
+                                        key={t.id}
+                                        className="inline-flex items-center gap-1 text-[11px] text-slate-700"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={managedDraftIds.includes(t.id)}
+                                          onChange={(e) => {
+                                            setManagedDraftIds((prev) =>
+                                              e.target.checked
+                                                ? [...prev, t.id]
+                                                : prev.filter((id) => id !== t.id),
+                                            );
+                                          }}
+                                        />
+                                        <span>{t.name}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <div className="flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={savingManagedTeams}
+                                      onClick={() => void handleSaveManagedTeams(member)}
+                                      className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-white"
+                                    >
+                                      {savingManagedTeams ? "Saving..." : "Save"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingManagedMemberId(null)}
+                                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                                  <span>
+                                    Manages:{" "}
+                                    {managedNames.length > 0
+                                      ? managedNames.join(", ")
+                                      : "Primary team only"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenManagedTeams(member)}
+                                    className="font-medium text-indigo-700 underline hover:text-indigo-900"
+                                  >
+                                    Edit Scope
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            member.status === "ACTIVE"
+                              ? "bg-emerald-100 text-emerald-900"
+                              : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          Status: {member.status}
+                        </span>
+                      </td>
+                      {canManageMembers && (
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            disabled={
+                              member.status === "ACTIVE" && (isSelf || isSoleOwner)
+                            }
+                            title={
+                              isSelf
+                                ? "You cannot deactivate your own active account"
+                                : isSoleOwner
+                                  ? "Organization must keep at least one active owner"
+                                  : undefined
+                            }
+                            onClick={() => handleStatusToggleClick(member)}
+                            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {member.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -369,6 +526,7 @@ export default function EmployeesPage() {
                 <tr>
                   <th className="px-4 py-2">Email</th>
                   <th className="px-4 py-2">Role</th>
+                  <th className="px-4 py-2">Expires</th>
                   <th className="px-4 py-2">Status</th>
                   <th className="px-4 py-2">Action</th>
                 </tr>
@@ -378,12 +536,17 @@ export default function EmployeesPage() {
                   <tr key={inv.id}>
                     <td className="px-4 py-2 text-slate-800">{inv.email}</td>
                     <td className="px-4 py-2 text-xs font-medium text-slate-700">{inv.role}</td>
+                    <td className="px-4 py-2 text-xs text-slate-600">
+                      {formatInOrgTimezone(inv.expiresAt, orgTimezone)}
+                    </td>
                     <td className="px-4 py-2 text-xs text-slate-700">Status: {inv.status}</td>
                     <td className="px-4 py-2">
                       {inv.status === "PENDING" ? (
                         <button
                           type="button"
-                          onClick={() => void handleRevokeInvite(inv)}
+                          onClick={() =>
+                            setConfirmModal({ type: "revokeInvite", invitation: inv })
+                          }
                           className="rounded border border-red-300 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                         >
                           Revoke
@@ -399,6 +562,27 @@ export default function EmployeesPage() {
           </div>
         )}
       </div>
+      <ConfirmActionModal
+        open={Boolean(confirmModal)}
+        title={
+          confirmModal?.type === "deactivate"
+            ? "Deactivate Team Member"
+            : "Revoke Invitation"
+        }
+        description={
+          confirmModal?.type === "deactivate"
+            ? `Deactivate ${confirmModal.member.fullName} (${confirmModal.member.email})? Their active sessions will be revoked and they will immediately lose access to this organization.`
+            : confirmModal?.type === "revokeInvite"
+              ? `Revoke the pending invitation for ${confirmModal.invitation.email}? The invite link will become invalid immediately.`
+              : ""
+        }
+        confirmLabel={
+          confirmModal?.type === "deactivate" ? "Deactivate Member" : "Revoke Invite"
+        }
+        busy={confirmBusy}
+        onConfirm={() => void handleConfirmModal()}
+        onCancel={() => setConfirmModal(null)}
+      />
     </AppShell>
   );
 }

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { ErrorAlert, type ErrorAlertState, toErrorAlert } from "@/components/ErrorAlert";
 import {
-  ApiClientError,
   type CatalogAndHealthResponse,
   type DeliveryDetailView,
   type IntegrationConnectorType,
@@ -22,20 +23,34 @@ import {
   resumeIntegration,
   rotateIntegrationSecret,
   testIntegration,
+  updateIntegration,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { formatInOrgTimezone } from "@/lib/format";
 
 type IntegrationsTab = "connections" | "deliveries" | "developers";
 
-const ALL_R02_EVENTS = [
-  "call.created",
-  "call.updated",
-  "lead.status_changed",
-  "followup.created",
-  "opportunity.status_changed",
-  "transcript.completed",
+const CANONICAL_EVENT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "call.created", label: "Call Created (call.created)" },
+  { value: "call.updated", label: "Call Updated (call.updated)" },
+  { value: "lead.status_changed", label: "Lead Status Changed (lead.status_changed)" },
+  { value: "followup.created", label: "Follow-up Created (followup.created)" },
+  {
+    value: "opportunity.status_changed",
+    label: "Opportunity Status Changed (opportunity.status_changed)",
+  },
+  {
+    value: "transcript.completed",
+    label: "Transcript Completed (transcript.completed)",
+  },
 ];
+
+const ALL_CANONICAL_EVENTS = CANONICAL_EVENT_OPTIONS.map((item) => item.value);
+
+function cleanGuideText(markdown: string | undefined): string {
+  if (!markdown) return "";
+  return markdown.replace(/```[a-z]*\n?/gi, "").replace(/`/g, "");
+}
 
 export default function IntegrationsPage() {
   const { apiBaseUrl, accessToken, user, hasCapability } = useAuth();
@@ -50,28 +65,42 @@ export default function IntegrationsPage() {
     useState<CatalogAndHealthResponse | null>(null);
   const [integrations, setIntegrations] = useState<IntegrationView[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDeliveryView[]>([]);
+  const [deliveryPage, setDeliveryPage] = useState(0);
+  const [deliveryTotalPages, setDeliveryTotalPages] = useState(0);
+  const [deliveryTotalElements, setDeliveryTotalElements] = useState(0);
   const [deliveryStatusFilter, setDeliveryStatusFilter] = useState<
     WebhookDeliveryStatus | ""
   >("");
+  const [deliveryIntegrationFilter, setDeliveryIntegrationFilter] = useState("");
+  const [deliveryEventFilter, setDeliveryEventFilter] = useState("");
   const [selectedDelivery, setSelectedDelivery] =
     useState<DeliveryDetailView | null>(null);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorAlertState | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [revealedSecretBanner, setRevealedSecretBanner] = useState<{
     integrationName: string;
     signingSecret: string;
   } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "rotate"; item: IntegrationView }
+    | { type: "disconnect"; item: IntegrationView }
+    | null
+  >(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
-  // Create form state (UC-08, INT-002, TBD-016)
+  // Create / Edit form state
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [editingIntegrationId, setEditingIntegrationId] = useState<string | null>(
+    null,
+  );
   const [connectorType, setConnectorType] =
     useState<IntegrationConnectorType>("ZOHO_CRM_FLOW");
   const [name, setName] = useState("");
   const [endpointUrl, setEndpointUrl] = useState("");
   const [subscribedEvents, setSubscribedEvents] =
-    useState<string[]>(ALL_R02_EVENTS);
+    useState<string[]>(ALL_CANONICAL_EVENTS);
   const [authHeaderName, setAuthHeaderName] = useState("");
   const [authToken, setAuthToken] = useState("");
   const [zohoModule, setZohoModule] = useState("Leads");
@@ -89,20 +118,20 @@ export default function IntegrationsPage() {
         fetchIntegrationCatalogAndHealth(apiBaseUrl, accessToken, orgId),
         listIntegrations(apiBaseUrl, accessToken, orgId),
         listWebhookDeliveries(apiBaseUrl, accessToken, orgId, {
+          integrationId: deliveryIntegrationFilter || undefined,
           status: deliveryStatusFilter || undefined,
-          page: 0,
+          eventType: deliveryEventFilter || undefined,
+          page: deliveryPage,
           size: 25,
         }),
       ]);
       setCatalogData(catalogRes);
       setIntegrations(integrationsRes);
       setDeliveries(deliveriesRes.items);
+      setDeliveryTotalPages(deliveriesRes.totalPages);
+      setDeliveryTotalElements(deliveriesRes.totalElements);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to load integrations workspace",
-      );
+      setError(toErrorAlert(err, "Unable to load integrations workspace"));
     } finally {
       setLoading(false);
     }
@@ -110,6 +139,9 @@ export default function IntegrationsPage() {
     accessToken,
     apiBaseUrl,
     canManageIntegrations,
+    deliveryEventFilter,
+    deliveryIntegrationFilter,
+    deliveryPage,
     deliveryStatusFilter,
     orgId,
   ]);
@@ -126,16 +158,48 @@ export default function IntegrationsPage() {
     );
   };
 
+  const resetForm = () => {
+    setEditingIntegrationId(null);
+    setConnectorType("ZOHO_CRM_FLOW");
+    setName("");
+    setEndpointUrl("");
+    setSubscribedEvents(ALL_CANONICAL_EVENTS);
+    setAuthHeaderName("");
+    setAuthToken("");
+    setZohoModule("Leads");
+  };
+
   const handlePrefillFromCatalog = (type: IntegrationConnectorType, displayName: string) => {
+    setEditingIntegrationId(null);
     setConnectorType(type);
-    if (!name.trim()) {
-      setName(displayName);
-    }
+    setName(displayName);
+    setEndpointUrl("");
+    setSubscribedEvents(ALL_CANONICAL_EVENTS);
+    setAuthHeaderName("");
+    setAuthToken("");
+    setZohoModule("Leads");
     setShowCreateForm(true);
     setTab("connections");
   };
 
-  const handleCreateIntegration = async (e: React.FormEvent) => {
+  const handleStartEdit = (item: IntegrationView) => {
+    setEditingIntegrationId(item.id);
+    setConnectorType(item.connectorType);
+    setName(item.name);
+    setEndpointUrl(item.endpointUrl);
+    setSubscribedEvents(
+      item.subscribedEvents.length > 0
+        ? item.subscribedEvents
+        : ALL_CANONICAL_EVENTS,
+    );
+    setAuthHeaderName(item.authHeaderName ?? "");
+    setAuthToken("");
+    setZohoModule(item.config?.module ?? "Leads");
+    setShowCreateForm(true);
+    setTab("connections");
+  };
+
+  const handleSubmitIntegration = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accessToken || !orgId) return;
     setError(null);
@@ -146,33 +210,51 @@ export default function IntegrationsPage() {
       if (connectorType === "ZOHO_CRM_FLOW" && zohoModule.trim()) {
         config.module = zohoModule.trim();
       }
-      const created = await createIntegration(apiBaseUrl, accessToken, orgId, {
-        name: name.trim(),
-        connectorType,
-        endpointUrl: endpointUrl.trim(),
-        subscribedEvents,
-        authHeaderName: authHeaderName.trim() || undefined,
-        authToken: authToken.trim() || undefined,
-        config,
-      });
-      setRevealedSecretBanner({
-        integrationName: created.integration.name,
-        signingSecret: created.signingSecret,
-      });
-      setFeedback(
-        `Connected "${created.integration.name}". Copy the one-time signing secret below now.`,
-      );
-      setName("");
-      setEndpointUrl("");
-      setAuthHeaderName("");
-      setAuthToken("");
+      if (editingIntegrationId) {
+        const updated = await updateIntegration(
+          apiBaseUrl,
+          accessToken,
+          orgId,
+          editingIntegrationId,
+          {
+            name: name.trim(),
+            endpointUrl: endpointUrl.trim(),
+            subscribedEvents,
+            authHeaderName: authHeaderName.trim() || undefined,
+            authToken: authToken.trim() || undefined,
+            config,
+          },
+        );
+        setFeedback(`Updated integration "${updated.name}".`);
+      } else {
+        const created = await createIntegration(apiBaseUrl, accessToken, orgId, {
+          name: name.trim(),
+          connectorType,
+          endpointUrl: endpointUrl.trim(),
+          subscribedEvents,
+          authHeaderName: authHeaderName.trim() || undefined,
+          authToken: authToken.trim() || undefined,
+          config,
+        });
+        setRevealedSecretBanner({
+          integrationName: created.integration.name,
+          signingSecret: created.signingSecret,
+        });
+        setFeedback(
+          `Connected "${created.integration.name}". Copy the one-time signing secret below now.`,
+        );
+      }
+      resetForm();
       setShowCreateForm(false);
       await loadWorkspace();
     } catch (err) {
       setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to create integration",
+        toErrorAlert(
+          err,
+          editingIntegrationId
+            ? "Unable to update integration"
+            : "Unable to create integration",
+        ),
       );
     } finally {
       setSubmitting(false);
@@ -192,9 +274,7 @@ export default function IntegrationsPage() {
       );
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Test probe failed",
-      );
+      setError(toErrorAlert(err, "Test probe failed"));
     }
   };
 
@@ -211,54 +291,53 @@ export default function IntegrationsPage() {
       }
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to change integration status",
-      );
+      setError(toErrorAlert(err, "Unable to change integration status"));
     }
   };
 
-  const handleRotateSecret = async (item: IntegrationView) => {
-    if (!accessToken || !orgId) return;
+  const handleConfirmModalAction = async () => {
+    if (!accessToken || !orgId || !confirmAction) return;
+    setConfirmBusy(true);
     setError(null);
     try {
-      const rotated = await rotateIntegrationSecret(
-        apiBaseUrl,
-        accessToken,
-        orgId,
-        item.id,
-      );
-      setRevealedSecretBanner({
-        integrationName: rotated.integration.name,
-        signingSecret: rotated.signingSecret,
-      });
-      setFeedback(
-        `Rotated signing secret for "${item.name}". Copy the new secret immediately.`,
-      );
+      if (confirmAction.type === "rotate") {
+        const rotated = await rotateIntegrationSecret(
+          apiBaseUrl,
+          accessToken,
+          orgId,
+          confirmAction.item.id,
+        );
+        setRevealedSecretBanner({
+          integrationName: rotated.integration.name,
+          signingSecret: rotated.signingSecret,
+        });
+        setFeedback(
+          `Rotated signing secret for "${confirmAction.item.name}". Copy the new secret immediately.`,
+        );
+      } else {
+        await disconnectIntegration(
+          apiBaseUrl,
+          accessToken,
+          orgId,
+          confirmAction.item.id,
+        );
+        setFeedback(
+          `Disconnected "${confirmAction.item.name}". Delivery history preserved.`,
+        );
+      }
+      setConfirmAction(null);
       await loadWorkspace();
     } catch (err) {
       setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to rotate signing secret",
+        toErrorAlert(
+          err,
+          confirmAction.type === "rotate"
+            ? "Unable to rotate signing secret"
+            : "Unable to disconnect integration",
+        ),
       );
-    }
-  };
-
-  const handleDisconnect = async (item: IntegrationView) => {
-    if (!accessToken || !orgId) return;
-    setError(null);
-    try {
-      await disconnectIntegration(apiBaseUrl, accessToken, orgId, item.id);
-      setFeedback(`Disconnected "${item.name}". Delivery history preserved.`);
-      await loadWorkspace();
-    } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to disconnect integration",
-      );
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -274,11 +353,7 @@ export default function IntegrationsPage() {
       );
       setSelectedDelivery(detail);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to inspect webhook delivery",
-      );
+      setError(toErrorAlert(err, "Unable to inspect webhook delivery"));
     }
   };
 
@@ -297,11 +372,7 @@ export default function IntegrationsPage() {
       );
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to replay failed delivery",
-      );
+      setError(toErrorAlert(err, "Unable to replay failed delivery"));
     }
   };
 
@@ -313,11 +384,7 @@ export default function IntegrationsPage() {
       setFeedback("Pending webhook deliveries processed.");
       await loadWorkspace();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to dispatch queued webhooks",
-      );
+      setError(toErrorAlert(err, "Unable to dispatch queued webhooks"));
     }
   };
 
@@ -351,8 +418,14 @@ export default function IntegrationsPage() {
           <button
             type="button"
             onClick={() => {
-              setShowCreateForm((prev) => !prev);
-              setTab("connections");
+              if (showCreateForm) {
+                setShowCreateForm(false);
+                resetForm();
+              } else {
+                resetForm();
+                setShowCreateForm(true);
+                setTab("connections");
+              }
             }}
             className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
           >
@@ -394,14 +467,7 @@ export default function IntegrationsPage() {
           </div>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-          >
-            {error}
-          </div>
-        )}
+        <ErrorAlert error={error} onDismiss={() => setError(null)} />
 
         {feedback && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -469,12 +535,28 @@ export default function IntegrationsPage() {
           <div className="space-y-6">
             {showCreateForm && (
               <form
-                onSubmit={(e) => void handleCreateIntegration(e)}
+                onSubmit={(e) => void handleSubmitIntegration(e)}
                 className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
               >
-                <h2 className="text-base font-bold text-slate-900">
-                  Configure Signed Webhook / CRM Connector
-                </h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-slate-900">
+                    {editingIntegrationId
+                      ? "Edit Signed Webhook / CRM Connector"
+                      : "Configure Signed Webhook / CRM Connector"}
+                  </h2>
+                  {editingIntegrationId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateForm(false);
+                        resetForm();
+                      }}
+                      className="text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
                     <label
@@ -485,21 +567,22 @@ export default function IntegrationsPage() {
                     </label>
                     <select
                       id="connector-type"
+                      name="connectorType"
+                      disabled={Boolean(editingIntegrationId)}
                       value={connectorType}
                       onChange={(e) =>
                         setConnectorType(
                           e.target.value as IntegrationConnectorType,
                         )
                       }
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
                     >
                       {(catalogData?.catalog ?? []).map((entry) => (
                         <option
                           key={entry.connectorType}
                           value={entry.connectorType}
                         >
-                          {entry.displayName} ({entry.priority} •{" "}
-                          {entry.availability})
+                          {entry.displayName} ({entry.category})
                         </option>
                       ))}
                     </select>
@@ -513,6 +596,7 @@ export default function IntegrationsPage() {
                     </label>
                     <input
                       id="integration-name"
+                      name="name"
                       type="text"
                       required
                       value={name}
@@ -530,6 +614,7 @@ export default function IntegrationsPage() {
                     </label>
                     <input
                       id="endpoint-url"
+                      name="endpointUrl"
                       type="url"
                       required
                       value={endpointUrl}
@@ -547,6 +632,7 @@ export default function IntegrationsPage() {
                     </label>
                     <input
                       id="auth-header-name"
+                      name="authHeaderName"
                       type="text"
                       value={authHeaderName}
                       onChange={(e) => setAuthHeaderName(e.target.value)}
@@ -559,10 +645,13 @@ export default function IntegrationsPage() {
                       htmlFor="auth-token"
                       className="block text-xs font-medium text-slate-700"
                     >
-                      Optional Auth Token (Encrypted at Rest)
+                      {editingIntegrationId
+                        ? "Update Auth Token (Leave blank to keep existing)"
+                        : "Optional Auth Token (Encrypted at Rest)"}
                     </label>
                     <input
                       id="auth-token"
+                      name="authToken"
                       type="password"
                       value={authToken}
                       onChange={(e) => setAuthToken(e.target.value)}
@@ -580,6 +669,7 @@ export default function IntegrationsPage() {
                       </label>
                       <input
                         id="zoho-module"
+                        name="zohoModule"
                         type="text"
                         value={zohoModule}
                         onChange={(e) => setZohoModule(e.target.value)}
@@ -591,10 +681,10 @@ export default function IntegrationsPage() {
 
                 <div>
                   <span className="block text-xs font-medium text-slate-700">
-                    Subscribed Canonical Events (R-02)
+                    Subscribed Canonical Events
                   </span>
                   <div className="mt-2 flex flex-wrap gap-3">
-                    {ALL_R02_EVENTS.map((ev) => (
+                    {ALL_CANONICAL_EVENTS.map((ev) => (
                       <label
                         key={ev}
                         className="flex items-center gap-1.5 text-xs text-slate-800"
@@ -616,7 +706,11 @@ export default function IntegrationsPage() {
                     disabled={submitting || subscribedEvents.length === 0}
                     className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                   >
-                    {submitting ? "Saving..." : "Save Connection"}
+                    {submitting
+                      ? "Saving..."
+                      : editingIntegrationId
+                        ? "Update Connection"
+                        : "Save Connection"}
                   </button>
                 </div>
               </form>
@@ -660,7 +754,10 @@ export default function IntegrationsPage() {
                             {item.connectorType}
                           </div>
                         </td>
-                        <td className="max-w-xs truncate px-4 py-3 font-mono text-[11px]">
+                        <td
+                          className="max-w-xs break-all px-4 py-3 font-mono text-[11px]"
+                          title={item.endpointUrl}
+                        >
                           {item.endpointUrl}
                         </td>
                         <td className="px-4 py-3">
@@ -691,6 +788,13 @@ export default function IntegrationsPage() {
                             <div className="inline-flex flex-wrap justify-end gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => handleStartEdit(item)}
+                                className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => void handleTest(item)}
                                 className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
                               >
@@ -698,7 +802,9 @@ export default function IntegrationsPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleRotateSecret(item)}
+                                onClick={() =>
+                                  setConfirmAction({ type: "rotate", item })
+                                }
                                 className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
                               >
                                 Rotate Secret
@@ -712,7 +818,9 @@ export default function IntegrationsPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleDisconnect(item)}
+                                onClick={() =>
+                                  setConfirmAction({ type: "disconnect", item })
+                                }
                                 className="rounded border border-red-300 px-2 py-1 font-medium text-red-700 hover:bg-red-50"
                               >
                                 Disconnect
@@ -744,7 +852,7 @@ export default function IntegrationsPage() {
                           {entry.displayName}
                         </span>
                         <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
-                          {entry.priority} • {entry.availability}
+                          {entry.category}
                         </span>
                       </div>
                       <p className="mt-2 text-xs text-slate-600">
@@ -776,25 +884,86 @@ export default function IntegrationsPage() {
         {tab === "deliveries" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <label className="flex items-center gap-2 text-xs text-slate-700">
-                <span>Filter Status:</span>
-                <select
-                  value={deliveryStatusFilter}
-                  onChange={(e) =>
-                    setDeliveryStatusFilter(
-                      e.target.value as WebhookDeliveryStatus | "",
-                    )
-                  }
-                  className="rounded border border-slate-300 px-2.5 py-1 text-xs"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="QUEUED">QUEUED</option>
-                  <option value="DELIVERED">DELIVERED</option>
-                  <option value="RETRY_SCHEDULED">RETRY_SCHEDULED</option>
-                  <option value="FAILED">FAILED</option>
-                  <option value="DEAD_LETTER">DEAD_LETTER</option>
-                </select>
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <span>Filter Status:</span>
+                  <select
+                    id="delivery-status-filter"
+                    name="deliveryStatus"
+                    value={deliveryStatusFilter}
+                    onChange={(e) => {
+                      setDeliveryPage(0);
+                      setDeliveryStatusFilter(
+                        e.target.value as WebhookDeliveryStatus | "",
+                      );
+                    }}
+                    className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="QUEUED">QUEUED</option>
+                    <option value="DELIVERED">DELIVERED</option>
+                    <option value="RETRY_SCHEDULED">RETRY_SCHEDULED</option>
+                    <option value="FAILED">FAILED</option>
+                    <option value="DEAD_LETTER">DEAD_LETTER</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <span>Connection:</span>
+                  <select
+                    id="delivery-integration-filter"
+                    name="deliveryIntegration"
+                    value={deliveryIntegrationFilter}
+                    onChange={(e) => {
+                      setDeliveryPage(0);
+                      setDeliveryIntegrationFilter(e.target.value);
+                    }}
+                    className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+                  >
+                    <option value="">All Connections</option>
+                    {integrations.map((intItem) => (
+                      <option key={intItem.id} value={intItem.id}>
+                        {intItem.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <span>Event:</span>
+                  <select
+                    id="delivery-event-filter"
+                    name="deliveryEvent"
+                    value={deliveryEventFilter}
+                    onChange={(e) => {
+                      setDeliveryPage(0);
+                      setDeliveryEventFilter(e.target.value);
+                    }}
+                    className="rounded border border-slate-300 px-2.5 py-1 text-xs"
+                  >
+                    <option value="">All Events</option>
+                    {CANONICAL_EVENT_OPTIONS.map((ev) => (
+                      <option key={ev.value} value={ev.value}>
+                        {ev.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {(deliveryStatusFilter ||
+                  deliveryIntegrationFilter ||
+                  deliveryEventFilter) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeliveryStatusFilter("");
+                      setDeliveryIntegrationFilter("");
+                      setDeliveryEventFilter("");
+                      setDeliveryPage(0);
+                    }}
+                    className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => void handleProcessQueue()}
@@ -805,77 +974,112 @@ export default function IntegrationsPage() {
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-              {deliveries.length === 0 ? (
+              {loading ? (
+                <div role="status" className="p-6 text-sm text-slate-500">
+                  Loading webhook deliveries...
+                </div>
+              ) : deliveries.length === 0 ? (
                 <div className="p-6 text-sm text-slate-500">
                   No webhook deliveries matching current filters.
                 </div>
               ) : (
-                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                  <thead className="bg-slate-50 font-semibold text-slate-700">
-                    <tr>
-                      <th className="px-4 py-3">Created</th>
-                      <th className="px-4 py-3">Event &amp; Connection</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Attempts / HTTP</th>
-                      <th className="px-4 py-3">Diagnostics</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-slate-700">
-                    {deliveries.map((d) => (
-                      <tr key={d.id}>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          {formatInOrgTimezone(d.createdAt, orgTimezone)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <code className="font-semibold text-slate-900">
-                            {d.eventType}
-                          </code>
-                          <div className="text-[11px] text-slate-500">
-                            {d.integrationName}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
-                            {d.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px]">
-                          {d.attemptCount}/{d.maxAttempts} • HTTP{" "}
-                          {d.lastHttpStatus ?? "—"} (
-                          {d.lastLatencyMs !== null
-                            ? `${d.lastLatencyMs}ms`
-                            : "—"}
-                          )
-                        </td>
-                        <td className="max-w-xs truncate px-4 py-3 text-[11px] text-slate-600">
-                          {d.safeErrorMessage ?? d.responseCategory ?? "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <div className="inline-flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleInspectDelivery(d.id)}
-                              className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                            >
-                              Inspect
-                            </button>
-                            {(d.status === "FAILED" ||
-                              d.status === "DEAD_LETTER") && (
+                <>
+                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                    <thead className="bg-slate-50 font-semibold text-slate-700">
+                      <tr>
+                        <th className="px-4 py-3">Created</th>
+                        <th className="px-4 py-3">Event &amp; Connection</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Attempts / HTTP</th>
+                        <th className="px-4 py-3">Diagnostics</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      {deliveries.map((d) => (
+                        <tr key={d.id}>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            {formatInOrgTimezone(d.createdAt, orgTimezone)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <code className="font-semibold text-slate-900">
+                              {d.eventType}
+                            </code>
+                            <div className="text-[11px] text-slate-500">
+                              {d.integrationName}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="inline-block rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
+                              {d.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-[11px]">
+                            {d.attemptCount}/{d.maxAttempts} • HTTP{" "}
+                            {d.lastHttpStatus ?? "—"} (
+                            {d.lastLatencyMs !== null
+                              ? `${d.lastLatencyMs}ms`
+                              : "—"}
+                            )
+                          </td>
+                          <td
+                            className="max-w-xs break-words px-4 py-3 text-[11px] text-slate-600"
+                            title={d.safeErrorMessage ?? d.responseCategory ?? undefined}
+                          >
+                            {d.safeErrorMessage ?? d.responseCategory ?? "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <div className="inline-flex gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => void handleReplay(d.id)}
-                                className="rounded bg-amber-400 px-2 py-1 font-semibold text-slate-950 hover:bg-amber-300"
+                                onClick={() => void handleInspectDelivery(d.id)}
+                                className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
                               >
-                                Replay
+                                Inspect
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                              {(d.status === "FAILED" ||
+                                d.status === "DEAD_LETTER") && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleReplay(d.id)}
+                                  className="rounded bg-amber-400 px-2 py-1 font-semibold text-slate-950 hover:bg-amber-300"
+                                >
+                                  Replay
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {deliveryTotalPages > 1 && (
+                    <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+                      <span>
+                        Page {deliveryPage + 1} of {deliveryTotalPages} (
+                        {deliveryTotalElements} deliveries)
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={deliveryPage === 0}
+                          onClick={() => setDeliveryPage((p) => Math.max(0, p - 1))}
+                          className="rounded border border-slate-300 px-2.5 py-1 disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deliveryPage + 1 >= deliveryTotalPages}
+                          onClick={() => setDeliveryPage((p) => p + 1)}
+                          className="rounded border border-slate-300 px-2.5 py-1 disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -919,20 +1123,20 @@ export default function IntegrationsPage() {
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-900">
-                  HMAC-SHA256 Signature Verification (INT-007)
+                  HMAC-SHA256 Signature Verification
                 </h2>
                 <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-800">
                   Schema {catalogData?.schemaVersion ?? "2026-12-01"}
                 </span>
               </div>
               <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-900 p-4 text-xs text-slate-100">
-                {catalogData?.verificationGuideMarkdown}
+                {cleanGuideText(catalogData?.verificationGuideMarkdown)}
               </pre>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="text-base font-bold text-slate-900">
-                Canonical Business Events (R-02)
+                Canonical Business Events
               </h2>
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {(catalogData?.supportedEvents ?? []).map((ev) => (
@@ -956,6 +1160,28 @@ export default function IntegrationsPage() {
           </div>
         )}
       </div>
+      <ConfirmActionModal
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.type === "rotate"
+            ? "Rotate Signing Secret"
+            : "Disconnect Integration"
+        }
+        description={
+          confirmAction?.type === "rotate"
+            ? `Generate a new HMAC-SHA256 signing secret for "${confirmAction.item.name}"? Update your receiver immediately as the old secret will stop verifying new deliveries.`
+            : confirmAction?.type === "disconnect"
+              ? `Disconnect "${confirmAction.item.name}"? Outbound webhook delivery to this endpoint will stop permanently while audit and delivery history remains accessible.`
+              : ""
+        }
+        confirmLabel={
+          confirmAction?.type === "rotate" ? "Rotate Secret" : "Disconnect"
+        }
+        tone={confirmAction?.type === "rotate" ? "warning" : "danger"}
+        busy={confirmBusy}
+        onConfirm={() => void handleConfirmModalAction()}
+        onCancel={() => setConfirmAction(null)}
+      />
     </AppShell>
   );
 }

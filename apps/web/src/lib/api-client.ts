@@ -446,6 +446,23 @@ export async function createTeam(
   return res.data;
 }
 
+export async function updateTeam(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  teamId: string,
+  payload: { name?: string; description?: string },
+): Promise<TeamView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/teams/${teamId}`, {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: payload,
+    schema: TeamViewSchema,
+  });
+  return res.data;
+}
+
 export async function listMembers(
   apiBaseUrl: string,
   accessToken: string,
@@ -696,6 +713,8 @@ export interface CallLogFilterParams {
   callType?: CallType | "";
   deviceId?: string;
   recordingAvailable?: boolean | "";
+  leadStatus?: string;
+  dealStatus?: string;
   page?: number;
   size?: number;
   sortBy?: string;
@@ -713,6 +732,8 @@ function buildCallQueryParams(params: CallLogFilterParams): string {
   if (params.recordingAvailable !== undefined && params.recordingAvailable !== "") {
     query.set("recordingAvailable", String(params.recordingAvailable));
   }
+  if (params.leadStatus) query.set("leadStatus", params.leadStatus);
+  if (params.dealStatus) query.set("dealStatus", params.dealStatus);
   if (params.page !== undefined) query.set("page", String(params.page));
   if (params.size !== undefined) query.set("size", String(params.size));
   if (params.sortBy) query.set("sortBy", params.sortBy);
@@ -1349,6 +1370,8 @@ export async function listFollowUps(
     status?: FollowUpStatus | "";
     ownerUserId?: string;
     contactId?: string;
+    dueFrom?: string;
+    dueTo?: string;
     overdueOnly?: boolean;
     page?: number;
     size?: number;
@@ -1358,6 +1381,8 @@ export async function listFollowUps(
   if (params.status) query.set("status", params.status);
   if (params.ownerUserId) query.set("ownerUserId", params.ownerUserId);
   if (params.contactId) query.set("contactId", params.contactId);
+  if (params.dueFrom) query.set("dueFrom", params.dueFrom);
+  if (params.dueTo) query.set("dueTo", params.dueTo);
   if (params.overdueOnly !== undefined) query.set("overdueOnly", String(params.overdueOnly));
   if (params.page !== undefined) query.set("page", String(params.page));
   if (params.size !== undefined) query.set("size", String(params.size));
@@ -2757,6 +2782,30 @@ export async function createIntegration(
     organizationId,
     body: input,
     schema: CreatedIntegrationViewSchema,
+  });
+  return res.data;
+}
+
+export async function updateIntegration(
+  apiBaseUrl: string,
+  accessToken: string,
+  organizationId: string,
+  integrationId: string,
+  input: {
+    name?: string;
+    endpointUrl?: string;
+    subscribedEvents?: string[];
+    authHeaderName?: string;
+    authToken?: string;
+    config?: Record<string, string>;
+  },
+): Promise<IntegrationView> {
+  const res = await apiRequest(apiBaseUrl, `/api/v1/integrations/${integrationId}`, {
+    method: "PATCH",
+    accessToken,
+    organizationId,
+    body: input,
+    schema: IntegrationViewSchema,
   });
   return res.data;
 }

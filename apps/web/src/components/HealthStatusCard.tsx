@@ -60,7 +60,10 @@ export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
         <div className="flex items-center gap-2.5">
           <Activity className="h-5 w-5 text-slate-700" aria-hidden="true" />
           <h2 id="api-health-heading" className="text-base font-semibold text-slate-900">
-            Backend API Connectivity (`/api/v1/system/health`)
+            Backend API Connectivity{" "}
+            <code className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-normal text-slate-600">
+              /api/v1/system/health
+            </code>
           </h2>
         </div>
 
